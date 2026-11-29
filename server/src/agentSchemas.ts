@@ -1,5 +1,5 @@
 import { z } from '@hono/zod-openapi';
-import type { Op } from '@taproot/shared';
+import type { BlockKind, Op } from '@taproot/shared';
 
 // ---------------------------------------------------------------------------
 // Shapes of the agent API, defined once as zod schemas like the op shapes:
@@ -42,14 +42,14 @@ export const fail = <S extends 400 | 404>(
 
 // ---------------------------------------------------------------------------
 // Block trees: agents see nested {id, text, children} — never orderKeys
-// (order is array order), never collapsed/timestamps, and drawing/doc payloads
-// stay opaque (kind marks them, data is withheld).
+// (order is array order), never collapsed/timestamps, and drawing/doc/chat
+// payloads stay opaque (kind marks them, data and chat messages are withheld).
 // ---------------------------------------------------------------------------
 
 export interface AgentBlockNode {
   id: string;
   text: string;
-  kind?: 'drawing' | 'doc';
+  kind?: Exclude<BlockKind, 'text'>;
   children?: AgentBlockNode[];
 }
 
@@ -63,10 +63,10 @@ const agentBlockNodeSchema: z.ZodType<AgentBlockNode> = z
           'Block text — [[wikilinks]], #tags, and TODO/DONE markers verbatim',
         ),
       kind: z
-        .enum(['drawing', 'doc'])
+        .enum(['drawing', 'doc', 'chat'])
         .optional()
         .describe(
-          'Present only for drawing/doc blocks; their content is opaque — do not edit their text',
+          "Present only for non-text blocks. drawing/doc: their content is opaque — do not edit their text. chat: a conversation with the assistant; the text is the chat's title, its messages are not exposed",
         ),
       children: z
         .array(agentBlockNodeSchema)
@@ -408,3 +408,44 @@ export const agentDeleteResultSchema = z
   })
   .openapi('DeleteResult');
 export type AgentDeleteResult = z.infer<typeof agentDeleteResultSchema>;
+
+// ---------------------------------------------------------------------------
+// Chat activities: what the assistant run (agentqueue) reports for a chat
+// ---------------------------------------------------------------------------
+
+export const chatActivitySchema = z
+  .discriminatedUnion('type', [
+    z
+      .object({
+        type: z.literal('message'),
+        text: z
+          .string()
+          .min(1)
+          .describe(
+            'A finished assistant message (markdown); stored, cut with … beyond 100,000 characters',
+          ),
+      })
+      .describe('Stores an assistant message'),
+    z
+      .object({
+        type: z.literal('action'),
+        text: z.string().describe('Tool status, e.g. "bash `ls`"'),
+      })
+      .describe('A tool call started; shown live, never stored'),
+    z.object({ type: z.literal('done') }).describe('The run succeeded'),
+    z
+      .object({
+        type: z.literal('error'),
+        text: z.string().describe('What failed'),
+      })
+      .describe('The run failed (not by stop); stores an error notice'),
+    z
+      .object({ type: z.literal('stopped') })
+      .describe('The run was stopped; stores a stopped notice'),
+  ])
+  .openapi('ChatActivity');
+export type ChatActivity = z.infer<typeof chatActivitySchema>;
+
+export const chatActivityResultSchema = z
+  .object({ ok: z.literal(true) })
+  .openapi('ChatActivityResult');

@@ -14,6 +14,7 @@ import {
 import { eq, inArray } from 'drizzle-orm';
 import { nanoid } from 'nanoid';
 import type { Store } from './db.js';
+import { applyAddChatMessage } from './chatOps.js';
 import { blocks, pages, pinFolders, refs, tasks } from './schema.js';
 
 export function ensurePage(store: Store, title: string): Page {
@@ -200,7 +201,8 @@ function reindexRefs(store: Store, textBlocks: TextBlock[]) {
 export function reindexTasks(store: Store) {
   store.sqlite.transaction(() => {
     const textBlocks = store.sqlite
-      .prepare("SELECT id, text FROM blocks WHERE kind = 'text'")
+      // the kinds hasTextContent() accepts: text blocks and chat titles
+      .prepare("SELECT id, text FROM blocks WHERE kind IN ('text', 'chat')")
       .all() as TextBlock[];
     reindexRefs(store, textBlocks);
 
@@ -515,6 +517,10 @@ function applyOp(store: Store, op: Op) {
         .set({ data: op.data, updatedAt: now })
         .where(eq(blocks.id, op.id))
         .run();
+      break;
+    }
+    case 'add_chat_message': {
+      applyAddChatMessage(store, op, now);
       break;
     }
     default: {

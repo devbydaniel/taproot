@@ -1,8 +1,13 @@
 import { zValidator } from '@hono/zod-validator';
-import { opsRequestSchema, type OpsBroadcast } from '@taproot/shared';
+import {
+  opsRequestSchema,
+  type ChatConfigStatus,
+  type ServerMessage,
+} from '@taproot/shared';
 import { Hono } from 'hono';
 import { z } from 'zod';
 import { createAgentApi } from './agentApi.js';
+import { getChatMessages, listChats } from './chatQueries.js';
 import type { Store } from './db.js';
 import { applyOps, ensurePage, saveDocMarkdown } from './ops.js';
 import {
@@ -36,11 +41,13 @@ const dateRangeQuery = zValidator('query', dateRangeSchema, (result, c) => {
 
 // routes must stay chained on one expression: hc<ApiType> infers the client
 // from the accumulated type, and separate `api.get(...)` statements lose it.
-// calendarId: the synced Google calendar; null = sync not configured
+// calendarId: the synced Google calendar; null = sync not configured.
+// chat: whether user messages are delivered to the assistant.
 export function createApi(
   store: Store,
-  broadcast: (message: OpsBroadcast) => void,
+  broadcast: (message: ServerMessage) => void,
   calendarId: string | null = null,
+  chat: ChatConfigStatus = { configured: false },
 ) {
   return new Hono()
     .get('/pages', (c) => c.json(listPages(store), 200))
@@ -52,6 +59,14 @@ export function createApi(
     .get('/tasks/done', dateRangeQuery, (c) =>
       c.json(getDoneTasks(store, c.req.valid('query')), 200),
     )
+    .get('/chats', (c) => c.json(listChats(store), 200))
+    .get('/chats/config', (c) => c.json(chat, 200))
+    .get('/chats/:blockId/messages', (c) => {
+      const payload = getChatMessages(store, c.req.param('blockId'));
+      return payload
+        ? c.json(payload, 200)
+        : c.json({ error: 'not found' }, 404);
+    })
     .get('/pages/by-title/:title', (c) => {
       const title = c.req.param('title').trim();
       if (!title) return c.json({ error: 'empty title' }, 400);

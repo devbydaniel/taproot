@@ -13,6 +13,17 @@ import { z } from 'zod';
 
 const id = z.string().min(1);
 
+export const BLOCK_KINDS = ['text', 'drawing', 'doc', 'chat'] as const;
+
+/** user: typed in Taproot · assistant: the agent's answer · error/stopped: notices */
+export const CHAT_ROLES = ['user', 'assistant', 'error', 'stopped'] as const;
+
+/** the most a user can type into one chat message (the composer shows it) */
+export const CHAT_USER_MESSAGE_MAX = 20_000;
+
+/** stored length cap for every other message; longer ones are cut with '…' */
+export const CHAT_MESSAGE_MAX = 100_000;
+
 export const opSchema = z.discriminatedUnion('type', [
   z.object({
     type: z.literal('create_page'),
@@ -65,7 +76,7 @@ export const opSchema = z.discriminatedUnion('type', [
   z.object({
     type: z.literal('set_kind'),
     id,
-    kind: z.enum(['text', 'drawing', 'doc']),
+    kind: z.enum(BLOCK_KINDS),
   }),
   z.object({
     type: z.literal('update_data'),
@@ -74,6 +85,25 @@ export const opSchema = z.discriminatedUnion('type', [
     // request bodies or the WebSocket broadcast
     data: z.string().max(2_000_000).nullable(),
   }),
+  z
+    .object({
+      // one message in a chat block's conversation; idempotent on id so
+      // replays store it once. Message text is not block text: never indexed.
+      type: z.literal('add_chat_message'),
+      id,
+      blockId: id,
+      role: z.enum(CHAT_ROLES),
+      text: z.string().max(CHAT_MESSAGE_MAX),
+    })
+    .refine(
+      (op) =>
+        op.role !== 'user' ||
+        (op.text.trim() !== '' && op.text.length <= CHAT_USER_MESSAGE_MAX),
+      {
+        message: `a user message is 1-${CHAT_USER_MESSAGE_MAX} characters`,
+        path: ['text'],
+      },
+    ),
   z.object({
     type: z.literal('set_page_pinned'),
     id,

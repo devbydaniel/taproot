@@ -1,0 +1,34 @@
+import { CHAT_MESSAGE_MAX } from './ops.js';
+import type { BlockKind, ChatStatus } from './types.js';
+
+/**
+ * Kinds whose block text is content — indexed for refs/tasks and rewritten by
+ * page renames. A chat's text is its title; drawing and doc blocks keep
+ * their content in `data`.
+ */
+export function hasTextContent(kind: BlockKind): boolean {
+  return kind === 'text' || kind === 'chat';
+}
+
+/** A chat block's status from its `data` JSON; null or unreadable = idle. */
+export function chatStatus(data: string | null): ChatStatus {
+  if (data === null) return 'idle';
+  try {
+    const parsed = JSON.parse(data) as { status?: unknown } | null;
+    return parsed?.status === 'working' ? 'working' : 'idle';
+  } catch {
+    return 'idle';
+  }
+}
+
+/** The `data` payload that stores a chat status (written with update_data). */
+export function chatStatusData(status: ChatStatus): string {
+  return JSON.stringify({ status });
+}
+
+/** Cut a message to the stored length cap, marking the cut with '…'. */
+export function capChatMessage(text: string): string {
+  return text.length <= CHAT_MESSAGE_MAX
+    ? text
+    : `${text.slice(0, CHAT_MESSAGE_MAX - 1)}…`;
+}

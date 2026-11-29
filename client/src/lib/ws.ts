@@ -24,6 +24,8 @@ function connect() {
     void kickDrain().finally(() => useStore.getState().bumpRemoteEpoch());
     // calendar broadcasts missed while disconnected: refetch the events too
     useStore.getState().bumpCalendarEpoch();
+    // a tool status whose clearing broadcast was missed must not linger
+    useStore.setState({ chatActivity: {} });
   };
   ws.onmessage = (event) => {
     try {
@@ -39,6 +41,11 @@ function connect() {
         case 'calendar':
           // the status it carries is refetched along with the events
           useStore.getState().bumpCalendarEpoch();
+          break;
+        case 'chat':
+          useStore
+            .getState()
+            .setChatActivity(message.blockId, message.activity);
           break;
       }
     } catch {

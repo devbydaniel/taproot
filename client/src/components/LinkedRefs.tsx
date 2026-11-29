@@ -14,6 +14,7 @@ import {
 import { BlockContent } from './BlockContent';
 import { RefBreadcrumb } from './Breadcrumb';
 import { BulletLink } from './Bullet';
+import { ChatBlock } from './chat/ChatBlock';
 import { EditableBlockText } from './EditableBlockText';
 
 export function LinkedRefs({
@@ -186,6 +187,8 @@ function RefRow({
             variant="ref"
             origin={ctx.origin}
           />
+        ) : live.kind === 'chat' ? (
+          <ChatBlock block={live} ctx={ctx} variant="ref" />
         ) : (
           <div className="min-w-0 flex-1 leading-6">
             <BlockContent block={live} />

@@ -6,6 +6,7 @@ import {
   sqliteTable,
   text,
 } from 'drizzle-orm/sqlite-core';
+import { BLOCK_KINDS, CHAT_ROLES } from '@taproot/shared';
 
 // folders in the pinned sidebar section; one level deep, they hold pages only
 export const pinFolders = sqliteTable('pin_folders', {
@@ -41,10 +42,9 @@ export const blocks = sqliteTable(
     parentId: text('parent_id'),
     orderKey: text('order_key').notNull(),
     text: text('text').notNull().default(''),
-    kind: text('kind', { enum: ['text', 'drawing', 'doc'] })
-      .notNull()
-      .default('text'),
-    // opaque payload for non-text kinds (drawing: scene JSON; doc: raw markdown); never indexed
+    kind: text('kind', { enum: BLOCK_KINDS }).notNull().default('text'),
+    // opaque payload for non-text kinds (drawing: scene JSON; doc: raw
+    // markdown; chat: status JSON); never indexed
     data: text('data'),
     // children hidden in outline views; persisted UI state, not content
     collapsed: integer('collapsed', { mode: 'boolean' })
@@ -90,6 +90,22 @@ export const refs = sqliteTable(
     primaryKey({ columns: [table.blockId, table.pageId] }),
     index('idx_refs_page').on(table.pageId),
   ],
+);
+
+// the conversation of a chat block. Written only by the add_chat_message op;
+// message text is not block text, so it never feeds refs or tasks.
+export const chatMessages = sqliteTable(
+  'chat_messages',
+  {
+    id: text('id').primaryKey(),
+    blockId: text('block_id')
+      .notNull()
+      .references(() => blocks.id, { onDelete: 'cascade' }),
+    role: text('role', { enum: CHAT_ROLES }).notNull(),
+    text: text('text').notNull(),
+    createdAt: integer('created_at').notNull(),
+  },
+  (table) => [index('idx_chat_messages_block').on(table.blockId)],
 );
 
 // read-only cache of the Google calendar. Written only by calendarSync.ts —

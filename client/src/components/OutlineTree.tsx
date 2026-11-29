@@ -5,6 +5,7 @@ import { childrenOf, type OutlineCtx } from '@/lib/outline';
 import { useStore } from '@/store';
 import { cn } from '@/lib/utils';
 import { BulletLink } from './Bullet';
+import { ChatBlock } from './chat/ChatBlock';
 import { DocBlock } from './doc/DocBlock';
 import { DrawingBlock } from './drawing/DrawingBlock';
 import { EditableBlockText } from './EditableBlockText';
@@ -92,6 +93,8 @@ function BlockRow({
           <div className="min-w-0 flex-1 leading-6">
             <DocBlock block={block} ctx={ctx} />
           </div>
+        ) : block.kind === 'chat' ? (
+          <ChatBlock block={block} ctx={ctx} />
         ) : (
           <EditableBlockText block={block} ctx={ctx} origin={ctx.origin} />
         )}

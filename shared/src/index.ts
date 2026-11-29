@@ -1,3 +1,4 @@
+export * from './chat.js';
 export * from './daily.js';
 export * from './dateSuggest.js';
 export * from './ops.js';

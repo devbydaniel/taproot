@@ -128,4 +128,16 @@ export const api = {
         ),
       ),
     ),
+  // chats are online-only (no offline read cache): straight to the network
+  /** every chat block, latest activity first */
+  listChats: () => unwrap(client.chats.$get()),
+  /** one chat's messages, oldest first */
+  getChatMessages: (blockId: string) =>
+    unwrap(
+      client.chats[':blockId'].messages.$get({
+        param: { blockId: encodeURIComponent(blockId) },
+      }),
+    ),
+  /** whether the server delivers chat messages to the assistant */
+  getChatConfig: () => unwrap(client.chats.config.$get()),
 };

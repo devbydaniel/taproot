@@ -1,4 +1,4 @@
-import type { Op } from './ops.js';
+import type { BLOCK_KINDS, CHAT_ROLES, Op } from './ops.js';
 
 export interface Page {
   id: string;
@@ -21,7 +21,7 @@ export interface PinFolder {
   createdAt: number;
 }
 
-export type BlockKind = 'text' | 'drawing' | 'doc';
+export type BlockKind = (typeof BLOCK_KINDS)[number];
 
 export interface Block {
   id: string;
@@ -32,7 +32,10 @@ export interface Block {
   orderKey: string;
   text: string;
   kind: BlockKind;
-  /** opaque payload for non-text kinds (drawing: scene JSON; doc: raw markdown); never indexed */
+  /**
+   * opaque payload for non-text kinds (drawing: scene JSON; doc: raw
+   * markdown; chat: status JSON, see chatStatus); never indexed
+   */
   data: string | null;
   /** children hidden in outline views; persisted UI state, not content */
   collapsed: boolean;
@@ -52,8 +55,59 @@ export interface CalendarBroadcast {
   status: CalendarSyncStatus;
 }
 
+/**
+ * Sent over /ws with a chat's temporary tool status (e.g. "bash `ls`"): the
+ * latest one replaces the previous, null clears it. Never stored.
+ */
+export interface ChatBroadcast {
+  type: 'chat';
+  blockId: string;
+  activity: string | null;
+}
+
 /** Every message the server sends over /ws; switch on `type` and ignore unknown ones. */
-export type ServerMessage = OpsBroadcast | CalendarBroadcast;
+export type ServerMessage = OpsBroadcast | CalendarBroadcast | ChatBroadcast;
+
+export type ChatRole = (typeof CHAT_ROLES)[number];
+
+/** working: the assistant is running for the chat; stored in the chat block's data */
+export type ChatStatus = 'idle' | 'working';
+
+/** One message of a chat block's conversation. */
+export interface ChatMessage {
+  id: string;
+  /** the chat block */
+  blockId: string;
+  role: ChatRole;
+  text: string;
+  createdAt: number;
+}
+
+export interface ChatMessagesPayload {
+  /** oldest first */
+  messages: ChatMessage[];
+}
+
+/** One chat for the Chats view. */
+export interface ChatListItem {
+  block: Block;
+  /** the page the chat block lives on */
+  page: Page;
+  /** epoch ms of the latest message, otherwise the block's creation time */
+  lastActivityAt: number;
+  messageCount: number;
+  status: ChatStatus;
+}
+
+export interface ChatListPayload {
+  /** latest activity first */
+  chats: ChatListItem[];
+}
+
+/** Whether the server can deliver chat messages to the assistant. */
+export interface ChatConfigStatus {
+  configured: boolean;
+}
 
 /** One read-only event from the synced Google calendar. */
 export interface CalendarEvent {

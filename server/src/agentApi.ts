@@ -1,5 +1,5 @@
 import { createRoute, OpenAPIHono, z } from '@hono/zod-openapi';
-import { isDailyTitle, type Op, type OpsBroadcast } from '@taproot/shared';
+import { isDailyTitle, type Op, type ServerMessage } from '@taproot/shared';
 import {
   agentGetBlock,
   agentGetPage,
@@ -25,6 +25,8 @@ import {
   agentTasksPayloadSchema,
   agentUpdateResultSchema,
   appendRequestSchema,
+  chatActivityResultSchema,
+  chatActivitySchema,
   isFailure,
   moveRequestSchema,
   pageTargetSchema,
@@ -33,6 +35,7 @@ import {
 } from './agentSchemas.js';
 import {
   agentAppend,
+  agentChatActivity,
   agentDelete,
   agentMove,
   agentSetTaskState,
@@ -70,6 +73,10 @@ const notFound = jsonResponse(errorSchema, 'Unknown id');
 
 const blockIdParams = z.object({
   id: z.string().describe('Block id (from any read or write response)'),
+});
+
+const chatIdParams = z.object({
+  chatId: z.string().describe('Id of the chat block'),
 });
 
 const searchQuerySchema = z.object({
@@ -295,6 +302,19 @@ const routes = {
       404: notFound,
     },
   }),
+  chatActivity: createRoute({
+    method: 'post',
+    path: '/chats/{chatId}/activities',
+    operationId: 'postChatActivity',
+    summary:
+      "Report an assistant run's activity for a chat (used by agentqueue, not by the taproot skill)",
+    request: { params: chatIdParams, body: jsonBody(chatActivitySchema) },
+    responses: {
+      200: jsonResponse(chatActivityResultSchema, 'Recorded'),
+      400: badRequest,
+      404: jsonResponse(errorSchema, 'The block is missing or not a chat'),
+    },
+  }),
 };
 
 const apiDescription = `Taproot is an outliner: pages hold a tree of single-line blocks.
@@ -310,7 +330,7 @@ Start with GET /overview. Errors are always {"error": "..."} and say what to do 
 
 export function createAgentApi(
   store: Store,
-  broadcast: (message: OpsBroadcast) => void,
+  broadcast: (message: ServerMessage) => void,
 ) {
   // agent writes broadcast like any client's; browsers only suppress their
   // own clientId, so the fixed 'agent' id reaches every open tab
@@ -410,6 +430,17 @@ export function createAgentApi(
       if (isFailure(out)) return c.json({ error: out.error }, out.status);
       emit(out.ops);
       return c.json(out.result, 200);
+    })
+    .openapi(routes.chatActivity, (c) => {
+      const { chatId } = c.req.valid('param');
+      const out = agentChatActivity(store, chatId, c.req.valid('json'));
+      if (isFailure(out)) return c.json({ error: out.error }, out.status);
+      // the sentinel 'api' id (like PUT /docs): every open tab applies it
+      if (out.ops.length > 0) {
+        broadcast({ type: 'ops', clientId: 'api', ops: out.ops });
+      }
+      broadcast({ type: 'chat', blockId: chatId, activity: out.activity });
+      return c.json({ ok: true as const }, 200);
     })
     .doc31('/openapi.json', {
       openapi: '3.1.0',

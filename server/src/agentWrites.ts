@@ -1,5 +1,7 @@
 import {
   advanceRecurringTask,
+  capChatMessage,
+  chatStatusData,
   parseTask,
   withTaskState,
   type Block,
@@ -28,6 +30,7 @@ import {
   type AgentTaskResult,
   type AgentWrite,
   type AppendRequest,
+  type ChatActivity,
   type MoveRequest,
 } from './agentSchemas.js';
 import type { Store } from './db.js';
@@ -370,4 +373,57 @@ export function agentDelete(
   const ops: Op[] = [{ type: 'delete_block', id }];
   applyOps(store, ops);
   return { ops, result: { deleted: { id, descendants } } };
+}
+
+/** Ops were applied; the route broadcasts them plus the chat's tool status. */
+export interface ChatActivityOutcome {
+  ops: Op[];
+  /** the temporary tool status to broadcast; null clears it */
+  activity: string | null;
+}
+
+/**
+ * Record what the assistant run reports for a chat: assistant messages and
+ * error/stopped notices are stored, done/error/stopped make the chat idle,
+ * and a tool call (action) is only passed on, never stored. Anything but a
+ * tool call clears the tool status. A block that is gone (deleted while the
+ * run was working) or not a chat is a 404, and the activity is dropped.
+ */
+export function agentChatActivity(
+  store: Store,
+  chatId: string,
+  activity: ChatActivity,
+): ChatActivityOutcome | AgentFailure<404> {
+  const block = getBlock(store, chatId);
+  if (block?.kind !== 'chat') {
+    return fail(
+      404,
+      `chat '${chatId}' not found — the block is missing or not a chat`,
+    );
+  }
+  if (activity.type === 'action') return { ops: [], activity: activity.text };
+
+  const message = (role: 'assistant' | 'error' | 'stopped', text: string) =>
+    ({
+      type: 'add_chat_message',
+      id: nanoid(),
+      blockId: chatId,
+      role,
+      text: capChatMessage(text),
+    }) satisfies Op;
+  const idle: Op = {
+    type: 'update_data',
+    id: chatId,
+    data: chatStatusData('idle'),
+  };
+  const ops: Op[] =
+    activity.type === 'message'
+      ? [message('assistant', activity.text)]
+      : activity.type === 'error'
+        ? [message('error', activity.text.trim() || 'The run failed'), idle]
+        : activity.type === 'stopped'
+          ? [message('stopped', 'Stopped'), idle]
+          : [idle];
+  applyOps(store, ops);
+  return { ops, activity: null };
 }

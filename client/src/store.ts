@@ -1,8 +1,10 @@
 import {
+  hasTextContent,
   isPinFolderOp,
   removePageReferences,
   renamePageReferences,
   type Block,
+  type ChatMessage,
   type Op,
   type Page,
   type PinFolder,
@@ -27,6 +29,10 @@ interface OutlineState {
   /** folders in the pinned sidebar section */
   pinFolders: PinFolder[];
   blocks: Record<string, Block>;
+  /** messages of the chats loaded so far, by chat block id, oldest first */
+  chatMessages: Record<string, ChatMessage[]>;
+  /** temporary tool status per chat block id, from ChatBroadcast; never stored */
+  chatActivity: Record<string, string>;
   focused: FocusTarget | null;
   /** drawing block whose fullscreen editor is open, if any */
   openDrawingId: string | null;
@@ -45,6 +51,10 @@ interface OutlineState {
   /** replace the loaded blocks of one page with a fresh server snapshot */
   loadPageBlocks: (pageId: string, blocks: Block[]) => void;
   mergeBlocks: (blocks: Block[]) => void;
+  /** replace one chat's messages with a fresh server snapshot */
+  loadChatMessages: (blockId: string, messages: ChatMessage[]) => void;
+  /** a chat's latest tool status; null clears it */
+  setChatActivity: (blockId: string, activity: string | null) => void;
   applyOps: (ops: Op[]) => void;
   bumpRemoteEpoch: () => void;
   bumpCalendarEpoch: () => void;
@@ -112,10 +122,9 @@ function renameReferencesInBlocks(
   let changed = false;
   const next: Record<string, Block> = {};
   for (const block of Object.values(blocks)) {
-    const text =
-      block.kind === 'text'
-        ? renamePageReferences(block.text, op.oldTitle, op.title)
-        : block.text;
+    const text = hasTextContent(block.kind)
+      ? renamePageReferences(block.text, op.oldTitle, op.title)
+      : block.text;
     if (text !== block.text) changed = true;
     next[block.id] =
       text === block.text ? block : { ...block, text, updatedAt: Date.now() };
@@ -130,27 +139,40 @@ function deletePageFromBlocks(
   const next: Record<string, Block> = {};
   for (const block of Object.values(blocks)) {
     if (block.pageId === op.id) continue;
-    const text =
-      block.kind === 'text'
-        ? removePageReferences(block.text, op.title)
-        : block.text;
+    const text = hasTextContent(block.kind)
+      ? removePageReferences(block.text, op.title)
+      : block.text;
     next[block.id] =
       text === block.text ? block : { ...block, text, updatedAt: Date.now() };
   }
   return next;
 }
 
+type BlocklessOp =
+  | PinFolderOp
+  | Extract<
+      Op,
+      { type: 'create_page' | 'set_page_pinned' | 'add_chat_message' }
+    >;
+
+/** ops that leave the blocks alone; chat messages: applyOpToChatMessages */
+function isBlocklessOp(op: Op): op is BlocklessOp {
+  return (
+    isPinFolderOp(op) ||
+    op.type === 'create_page' ||
+    op.type === 'set_page_pinned' ||
+    op.type === 'add_chat_message'
+  );
+}
+
 function applyOpToBlocks(
   blocks: Record<string, Block>,
   op: Op,
 ): Record<string, Block> {
-  if (isPinFolderOp(op)) return blocks;
+  if (isBlocklessOp(op)) return blocks;
   if (op.type === 'rename_page') return renameReferencesInBlocks(blocks, op);
   if (op.type === 'delete_page') return deletePageFromBlocks(blocks, op);
   switch (op.type) {
-    case 'create_page':
-    case 'set_page_pinned':
-      return blocks;
     case 'create_block':
       return {
         ...blocks,
@@ -206,6 +228,45 @@ function applyOpToBlocks(
       return blocks;
     }
   }
+}
+
+/**
+ * Chat-message counterpart of applyOpToBlocks; `blocks` is the state before
+ * the op. Only chats whose messages are loaded are kept: a message for any
+ * other chat arrives with its snapshot.
+ */
+function applyOpToChatMessages(
+  messages: Record<string, ChatMessage[]>,
+  blocks: Record<string, Block>,
+  op: Op,
+): Record<string, ChatMessage[]> {
+  if (op.type === 'add_chat_message') {
+    const list = messages[op.blockId];
+    // idempotent like the server insert: replays and echoes store it once
+    if (!list || list.some((message) => message.id === op.id)) return messages;
+    const message: ChatMessage = {
+      id: op.id,
+      blockId: op.blockId,
+      role: op.role,
+      text: op.text,
+      createdAt: Date.now(),
+    };
+    return { ...messages, [op.blockId]: [...list, message] };
+  }
+  // mirror the server's cascade: deleted chat blocks take their messages
+  let doomed: Set<string>;
+  if (op.type === 'delete_block') doomed = collectSubtree(blocks, op.id);
+  else if (op.type === 'delete_page')
+    doomed = new Set(
+      Object.values(blocks)
+        .filter((block) => block.pageId === op.id)
+        .map((block) => block.id),
+    );
+  else return messages;
+  if (!Object.keys(messages).some((id) => doomed.has(id))) return messages;
+  return Object.fromEntries(
+    Object.entries(messages).filter(([id]) => !doomed.has(id)),
+  );
 }
 
 /**
@@ -316,6 +377,8 @@ export const useStore = create<OutlineState>((set) => ({
   pages: [],
   pinFolders: [],
   blocks: {},
+  chatMessages: {},
+  chatActivity: {},
   focused: null,
   openDrawingId: null,
   openDocId: null,
@@ -340,9 +403,22 @@ export const useStore = create<OutlineState>((set) => ({
       for (const block of incoming) next[block.id] = block;
       return { blocks: next };
     }),
+  loadChatMessages: (blockId, messages) =>
+    set((state) => ({
+      chatMessages: { ...state.chatMessages, [blockId]: messages },
+    })),
+  setChatActivity: (blockId, activity) =>
+    set((state) => {
+      const { [blockId]: _previous, ...rest } = state.chatActivity;
+      return {
+        chatActivity:
+          activity === null ? rest : { ...rest, [blockId]: activity },
+      };
+    }),
   applyOps: (ops) =>
     set((state) => {
       let blocks = state.blocks;
+      let chatMessages = state.chatMessages;
       let pages = state.pages;
       let pinFolders = state.pinFolders;
       for (const op of ops) {
@@ -354,6 +430,7 @@ export const useStore = create<OutlineState>((set) => ({
         ) {
           continue;
         }
+        chatMessages = applyOpToChatMessages(chatMessages, blocks, op);
         blocks = applyOpToBlocks(blocks, op);
         pages = applyOpToPages(pages, op);
         if (isPinFolderOp(op)) {
@@ -372,7 +449,7 @@ export const useStore = create<OutlineState>((set) => ({
             origin: focused.origin,
           };
       }
-      return { blocks, pages, pinFolders, focused };
+      return { blocks, chatMessages, pages, pinFolders, focused };
     }),
   bumpRemoteEpoch: () =>
     set((state) => ({ remoteEpoch: state.remoteEpoch + 1 })),

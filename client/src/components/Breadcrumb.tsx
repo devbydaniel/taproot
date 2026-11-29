@@ -11,6 +11,7 @@ export function renderedPreview(block: Block, max = 40): string {
     const title = docTitle(block.data) ?? 'Document';
     return title.length > max ? `${title.slice(0, max)}…` : title;
   }
+  if (block.kind === 'chat' && block.text.trim() === '') return 'New chat';
   const rendered = segmentText(block.text)
     .map((segment) =>
       segment.type === 'text'
