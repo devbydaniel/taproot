@@ -9,6 +9,7 @@ import { installPages, installPinFolders } from '@/lib/offline/sync';
 import { RightPaneProvider, useRightPane } from '@/lib/rightPane';
 import { startWs } from '@/lib/ws';
 import { CalendarView } from '@/pages/CalendarView';
+import { ChatsView } from '@/pages/ChatsView';
 import { ChatView } from '@/pages/ChatView';
 import { JournalView } from '@/pages/JournalView';
 import { PagesView } from '@/pages/PagesView';
@@ -58,6 +59,7 @@ function AppWorkspace() {
               <Route path="/pages" component={PagesView} />
               <Route path="/tasks" component={TasksView} />
               <Route path="/calendar" component={CalendarView} />
+              <Route path="/chats" component={ChatsView} />
               <Route path="/chats/:blockId">
                 {(params) => (
                   <ChatView key={params.blockId} id={params.blockId} />

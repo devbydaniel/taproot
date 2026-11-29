@@ -1,13 +1,25 @@
-import type { ChatConfigStatus, ChatListItem } from '@taproot/shared';
-import { useCallback, useEffect, useSyncExternalStore } from 'react';
+import {
+  todayTitle,
+  type ChatConfigStatus,
+  type ChatListItem,
+} from '@taproot/shared';
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react';
 import { useLocation } from 'wouter';
+import { appendChat } from '@/actions';
 import { useMediaQuery } from '@/hooks/use-media-query';
 import { api } from '@/lib/api';
+import { installPageSnapshot } from '@/lib/offline/sync';
 import { useRightPane } from '@/lib/rightPane';
 import { useStore } from '@/store';
 
 /** the chat's full-width route */
-function chatHref(blockId: string): string {
+export function chatHref(blockId: string): string {
   return `/chats/${blockId}`;
 }
 
@@ -43,6 +55,37 @@ export function useOpenChat(): OpenChat {
     },
     [navigate, open, wide],
   );
+}
+
+/**
+ * "New chat": append a chat to today's daily page (created when missing, as
+ * the journal does), then open it full-width with the composer focused.
+ * `busy` from the click until the chat is open.
+ */
+export function useNewChat(): { start: () => void; busy: boolean } {
+  const openChat = useOpenChat();
+  const [busy, setBusy] = useState(false);
+  const busyRef = useRef(false);
+  const start = useCallback(() => {
+    if (busyRef.current) return;
+    busyRef.current = true;
+    setBusy(true);
+    const create = async () => {
+      const page = await api.pageByTitle(todayTitle());
+      // the chat goes after the page's last block, so load them first
+      const { blocks } = await api.getPage(page.id);
+      installPageSnapshot(page.id, blocks);
+      const id = await appendChat(page.id);
+      openChat(id, { focusComposer: true, where: 'route' });
+    };
+    create()
+      .catch((err: unknown) => console.error('failed to start a chat', err))
+      .finally(() => {
+        busyRef.current = false;
+        setBusy(false);
+      });
+  }, [openChat]);
+  return { start, busy };
 }
 
 /**
@@ -120,7 +163,7 @@ const chatList = createSharedRead(
  * /api/chats), latest activity first; null until the first read. Refetched
  * when remote ops arrive, so another tab's messages and chats show up.
  */
-function useChatList(): ChatListItem[] | null {
+export function useChatList(): ChatListItem[] | null {
   const remoteEpoch = useStore((s) => s.remoteEpoch);
   useEffect(() => {
     chatList.refresh();

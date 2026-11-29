@@ -3,6 +3,7 @@ import {
   CalendarDays,
   FileText,
   ListTodo,
+  MessagesSquare,
   Moon,
   RefreshCw,
   Sprout,
@@ -31,6 +32,7 @@ const NAV_ITEMS = [
   { href: '/pages', label: 'Pages', icon: FileText },
   { href: '/tasks', label: 'Tasks', icon: ListTodo },
   { href: '/calendar', label: 'Calendar', icon: CalendarDays },
+  { href: '/chats', label: 'Chats', icon: MessagesSquare },
 ] as const;
 
 /** offline / pending-sync indicator; renders nothing when all is well */
@@ -79,7 +81,13 @@ export function AppSidebar() {
           <SidebarMenu>
             {NAV_ITEMS.map(({ href, label, icon: Icon }) => (
               <SidebarMenuItem key={href}>
-                <SidebarMenuButton asChild isActive={location === href}>
+                <SidebarMenuButton
+                  asChild
+                  // a chat's own route (/chats/:blockId) is still Chats
+                  isActive={
+                    location === href || location.startsWith(`${href}/`)
+                  }
+                >
                   <Link href={href}>
                     <Icon />
                     <span>{label}</span>

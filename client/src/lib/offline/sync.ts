@@ -47,17 +47,38 @@ export async function initOffline(deps: {
   void kickDrain();
 }
 
-/** queue a write batch durably and try to sync; the only write transport */
+/**
+ * queue a write batch durably and try to sync; the only write transport.
+ * Resolves once the batch is queued (without a queue: once it was POSTed).
+ */
 export async function enqueueOps(ops: Op[]): Promise<void> {
   if (!queue) {
     // IndexedDB unavailable (init failed): behave like the pre-offline app
-    void postFallback?.(ops).catch((err: unknown) => {
+    await postFallback?.(ops).catch((err: unknown) => {
       console.error('failed to send ops', err);
     });
     return;
   }
   await queue.enqueue(ops);
   void kickDrain();
+}
+
+/**
+ * Resolves once nothing is queued anymore: every batch enqueued so far has
+ * reached the server (or was dead-lettered). Pending while offline.
+ */
+export function whenSynced(): Promise<void> {
+  return new Promise((resolve) => {
+    if (!queue || queue.pendingCount() === 0) {
+      resolve();
+      return;
+    }
+    const unsubscribe = useStore.subscribe((state) => {
+      if (state.pendingCount > 0) return;
+      unsubscribe();
+      resolve();
+    });
+  });
 }
 
 // --- drain triggers ---

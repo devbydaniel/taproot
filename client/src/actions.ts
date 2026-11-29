@@ -12,7 +12,11 @@ import {
 } from '@taproot/shared';
 import { generateKeyBetween } from 'fractional-indexing';
 import { nanoid } from 'nanoid';
-import { enqueueOps, setPendingTextProvider } from '@/lib/offline/sync';
+import {
+  enqueueOps,
+  setPendingTextProvider,
+  whenSynced,
+} from '@/lib/offline/sync';
 import {
   childrenOf,
   hasChildren,
@@ -25,8 +29,13 @@ import { useStore } from '@/store';
 
 /** apply ops optimistically and queue them for the server */
 function dispatch(ops: Op[]) {
+  void dispatchQueued(ops);
+}
+
+/** dispatch, resolving once the batch is in the queue */
+function dispatchQueued(ops: Op[]): Promise<void> {
   useStore.getState().applyOps(ops);
-  void enqueueOps(ops);
+  return enqueueOps(ops);
 }
 
 // --- text updates: applied locally per keystroke, sent to the server debounced ---
@@ -468,6 +477,28 @@ export function convertToChat(blockId: string, title: string) {
   ]);
   // the chat's composer takes focus, not the outline row
   setFocus(null);
+}
+
+/**
+ * "New chat": an untitled chat as the last top-level block of a page whose
+ * blocks are loaded. Resolves with its id once the server has stored it, so
+ * views that load the chat from the server (its route) find it.
+ */
+export async function appendChat(pageId: string): Promise<string> {
+  const { blocks } = useStore.getState();
+  const existing = childrenOf(blocks, pageId, null);
+  const orderKey = generateKeyBetween(
+    existing[existing.length - 1]?.orderKey ?? null,
+    null,
+  );
+  const id = nanoid();
+  flushText();
+  await dispatchQueued([
+    { type: 'create_block', id, pageId, parentId: null, orderKey, text: '' },
+    { type: 'set_kind', id, kind: 'chat' },
+  ]);
+  await whenSynced();
+  return id;
 }
 
 /**
