@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.26.0](https://github.com/devbydaniel/taproot/compare/taproot-v0.25.0...taproot-v0.26.0) (2026-11-29)
+
+
+### Features
+
+* add NEXT, MAYB and DROP task states with a tabbed Tasks page ([#32](https://github.com/devbydaniel/taproot/issues/32)) ([aafb245](https://github.com/devbydaniel/taproot/commit/aafb245239dcf2e9eb0470669e47e95e13b77c67))
+* focus the chat composer when entering a chat ([b99f298](https://github.com/devbydaniel/taproot/commit/b99f29847eb39b22506088235a737639d8eac840))
+* keep an open chat in the active chats sidebar until you leave it ([79a29c0](https://github.com/devbydaniel/taproot/commit/79a29c02923cc92028877b4e8c8a15e5bd5392b6))
+
 ## [0.25.0](https://github.com/devbydaniel/taproot/compare/taproot-v0.24.0...taproot-v0.25.0) (2026-11-29)
 
 
