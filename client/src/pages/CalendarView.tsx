@@ -59,8 +59,8 @@ import { cn } from '@/lib/utils';
 import { useStore } from '@/store';
 
 const VIEWS = [
-  { type: 'timeGridWeek', label: 'Week' },
   { type: 'timeGridWorkWeek', label: 'Work week' },
+  { type: 'timeGridWeek', label: 'Week' },
   { type: 'timeGridDay', label: 'Day' },
 ] as const;
 
@@ -83,15 +83,15 @@ const NARROW_QUERY = '(max-width: 767px)';
 const TOUCH_QUERY = '(pointer: coarse)';
 
 /**
- * Week/work week/day calendar of dated tasks, opening on the 08:00–20:00
- * window. Timed tasks are blocks, date-only tasks sit in the all-day row,
- * overdue ones in today's; completed and dropped ones stay in place, muted and fixed, until
- * their checkbox reopens them. Moving, resizing and dropping on the all-day
- * row rewrite an open task's date link and time token — ordinary update_text
- * ops, so they work offline and reach other clients like any edit. A sidebar
- * of the unscheduled NEXT tasks (filtered by reference) schedules them: drag
- * one onto a slot, or pick it and then click/tap a slot (the only way on
- * touch and phones).
+ * Work week/week/day calendar of dated tasks (work week by default, day on
+ * phones), opening on the 08:00–20:00 window. Timed tasks are blocks, date-only
+ * tasks sit in the all-day row, overdue ones in today's; completed and dropped
+ * ones stay in place, muted and fixed, until their checkbox reopens them.
+ * Moving, resizing and dropping on the all-day row rewrite an open task's date
+ * link and time token — ordinary update_text ops, so they work offline and
+ * reach other clients like any edit. A sidebar of the unscheduled NEXT tasks
+ * (filtered by reference) schedules them: drag one onto a slot, or pick it and
+ * then click/tap a slot (the only way on touch and phones).
  * Synced Google events sit alongside, read-only; clicking one opens its Meet
  * call or the event in Google Calendar.
  */
@@ -269,7 +269,7 @@ export function CalendarView() {
               ref={calendarRef}
               plugins={[timeGridPlugin, interactionPlugin]}
               views={CUSTOM_VIEWS}
-              initialView={narrow ? 'timeGridDay' : 'timeGridWeek'}
+              initialView={narrow ? 'timeGridDay' : 'timeGridWorkWeek'}
               headerToolbar={false}
               height="100%"
               firstDay={1}
@@ -437,7 +437,7 @@ function TaskDrawer({
 }
 
 /**
- * Week/work week/day toggle; `compact` (phones, where the header is tight) is
+ * Work week/week/day toggle; `compact` (phones, where the header is tight) is
  * a single button switching between the day view and the full week.
  */
 function ViewSwitch({
@@ -450,7 +450,7 @@ function ViewSwitch({
   onChange: (type: string) => void;
 }) {
   if (compact) {
-    const [week, , day] = VIEWS;
+    const [, week, day] = VIEWS;
     const other = current === day.type ? week : day;
     return (
       <Button
