@@ -121,8 +121,12 @@ function fetchSourceData(store: Store, matching: Block[]): SourceData {
 }
 
 /** Ancestor chain of `block`, outermost first, excluding the block itself. */
-function ancestorChain(byId: Map<string, Block>, block: Block): Block[] {
-  const chain: Block[] = [];
+/** A block's ancestors, outermost first, from its page's blocks by id. */
+export function ancestorChain<T extends Pick<Block, 'parentId'>>(
+  byId: Map<string, T>,
+  block: Pick<Block, 'parentId'>,
+): T[] {
+  const chain: T[] = [];
   let parentId = block.parentId;
   while (parentId) {
     const parent = byId.get(parentId);

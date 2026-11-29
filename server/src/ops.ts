@@ -8,14 +8,18 @@ import {
   type Op,
   type Page,
   type PageOp,
-  type PinFolderOp,
   type TaskState,
 } from '@taproot/shared';
 import { eq, inArray } from 'drizzle-orm';
 import { nanoid } from 'nanoid';
 import type { Store } from './db.js';
-import { applyAddChatMessage } from './chatOps.js';
-import { blocks, pages, pinFolders, refs, tasks } from './schema.js';
+import {
+  applyAddChatMessage,
+  notifyUserMessages,
+  type NewUserMessage,
+} from './chatOps.js';
+import { applyPinFolderOp } from './pinFolderOps.js';
+import { blocks, pages, refs, tasks } from './schema.js';
 
 export function ensurePage(store: Store, title: string): Page {
   const existing = store.db
@@ -262,66 +266,6 @@ function wouldCreateCycle(
   return false;
 }
 
-function applyPinFolderOp(store: Store, op: PinFolderOp) {
-  switch (op.type) {
-    case 'create_pin_folder': {
-      // the offline queue replays ops, so creation must be idempotent
-      store.db
-        .insert(pinFolders)
-        .values({
-          id: op.id,
-          name: op.name,
-          orderKey: op.orderKey,
-          collapsed: false,
-          createdAt: Date.now(),
-        })
-        .onConflictDoNothing()
-        .run();
-      break;
-    }
-    case 'rename_pin_folder': {
-      store.db
-        .update(pinFolders)
-        .set({ name: op.name })
-        .where(eq(pinFolders.id, op.id))
-        .run();
-      break;
-    }
-    case 'move_pin_folder': {
-      store.db
-        .update(pinFolders)
-        .set({ orderKey: op.orderKey })
-        .where(eq(pinFolders.id, op.id))
-        .run();
-      break;
-    }
-    case 'set_pin_folder_collapsed': {
-      store.db
-        .update(pinFolders)
-        .set({ collapsed: op.collapsed })
-        .where(eq(pinFolders.id, op.id))
-        .run();
-      break;
-    }
-    case 'delete_pin_folder': {
-      // a folder holds no content: its pages are unpinned, not deleted. This
-      // has to run first — the FK on pages.pinned_folder_id has no ON DELETE
-      // action, so a leftover reference would abort the transaction.
-      store.db
-        .update(pages)
-        .set({ pinnedOrderKey: null, pinnedFolderId: null })
-        .where(eq(pages.pinnedFolderId, op.id))
-        .run();
-      store.db.delete(pinFolders).where(eq(pinFolders.id, op.id)).run();
-      break;
-    }
-    default: {
-      op satisfies never;
-      break;
-    }
-  }
-}
-
 function applyRenamePage(
   store: Store,
   op: Extract<Op, { type: 'rename_page' }>,
@@ -433,7 +377,7 @@ function applyPageOp(store: Store, op: PageOp, now: number) {
   }
 }
 
-function applyOp(store: Store, op: Op) {
+function applyOp(store: Store, op: Op, newUserMessages: NewUserMessage[]) {
   const now = Date.now();
   if (isPinFolderOp(op)) {
     applyPinFolderOp(store, op);
@@ -520,7 +464,7 @@ function applyOp(store: Store, op: Op) {
       break;
     }
     case 'add_chat_message': {
-      applyAddChatMessage(store, op, now);
+      applyAddChatMessage(store, op, now, newUserMessages);
       break;
     }
     default: {
@@ -532,9 +476,12 @@ function applyOp(store: Store, op: Op) {
 }
 
 export function applyOps(store: Store, ops: Op[]) {
+  const newUserMessages: NewUserMessage[] = [];
   store.sqlite.transaction(() => {
-    for (const op of ops) applyOp(store, op);
+    for (const op of ops) applyOp(store, op, newUserMessages);
   })();
+  // after the commit: listeners only ever see stored messages
+  notifyUserMessages(store, newUserMessages);
 }
 
 /**

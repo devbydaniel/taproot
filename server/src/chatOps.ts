@@ -6,16 +6,49 @@ import { blocks, chatMessages } from './schema.js';
 // Write side of chats, run only from applyOp (ops.ts) inside the applyOps
 // transaction (invariant 1). Read side: chatQueries.ts.
 
+/** A user chat message an applyOps call inserted; a replayed id is not one. */
+export interface NewUserMessage {
+  id: string;
+  blockId: string;
+  text: string;
+}
+
+type UserMessagesListener = (messages: NewUserMessage[]) => void;
+
+const userMessageListeners = new WeakMap<Store, UserMessagesListener[]>();
+
+/**
+ * Call `listener` after every applyOps transaction that committed new user
+ * chat messages — the hook chatDispatch.ts delivers them through, so no write
+ * path has to remember to.
+ */
+export function onUserMessages(store: Store, listener: UserMessagesListener) {
+  userMessageListeners.set(store, [
+    ...(userMessageListeners.get(store) ?? []),
+    listener,
+  ]);
+}
+
+/** Run by applyOps once its transaction committed. */
+export function notifyUserMessages(store: Store, messages: NewUserMessage[]) {
+  if (messages.length === 0) return;
+  for (const listener of userMessageListeners.get(store) ?? []) {
+    listener(messages);
+  }
+}
+
 /**
  * Store one chat message. Idempotent on the message id, so a replayed op
  * stores it once. A message for a block that is gone or no longer a chat (an
  * op that sat in an offline queue) is dropped instead of failing the batch.
  * Message text is not block text: no updateRefs/updateTaskIndex here.
+ * A user message that was inserted is collected into `newUserMessages`.
  */
 export function applyAddChatMessage(
   store: Store,
   op: Extract<Op, { type: 'add_chat_message' }>,
   now: number,
+  newUserMessages: NewUserMessage[],
 ) {
   const block = store.db
     .select({ kind: blocks.kind })
@@ -23,7 +56,7 @@ export function applyAddChatMessage(
     .where(eq(blocks.id, op.blockId))
     .get();
   if (block?.kind !== 'chat') return;
-  store.db
+  const { changes } = store.db
     .insert(chatMessages)
     .values({
       id: op.id,
@@ -34,4 +67,7 @@ export function applyAddChatMessage(
     })
     .onConflictDoNothing()
     .run();
+  if (changes > 0 && op.role === 'user') {
+    newUserMessages.push({ id: op.id, blockId: op.blockId, text: op.text });
+  }
 }

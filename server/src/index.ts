@@ -9,6 +9,7 @@ import { relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createApi } from './app.js';
 import { createCalendarSync, loadCalendarConfig } from './calendarSync.js';
+import { createChatDispatch, loadChatDispatchConfig } from './chatDispatch.js';
 import { createStore } from './db.js';
 import { reindexTasks } from './ops.js';
 import { seedIfEmpty } from './seed.js';
@@ -44,9 +45,13 @@ app.get(
 
 // Google calendar mirror; off (tasks-only calendar) without credentials
 const calendarConfig = loadCalendarConfig(process.env);
+// chat messages to the assistant via agentqueue; off without its URL/secret
+const chat = createChatDispatch(store, loadChatDispatchConfig(process.env), {
+  broadcast,
+});
 app.route(
   '/api',
-  createApi(store, broadcast, calendarConfig?.calendarId ?? null),
+  createApi(store, broadcast, calendarConfig?.calendarId ?? null, chat),
 );
 if (calendarConfig) {
   createCalendarSync(store, calendarConfig, { broadcast }).start();

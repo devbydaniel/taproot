@@ -1,12 +1,13 @@
 import { zValidator } from '@hono/zod-validator';
-import {
-  opsRequestSchema,
-  type ChatConfigStatus,
-  type ServerMessage,
-} from '@taproot/shared';
-import { Hono } from 'hono';
+import { opsRequestSchema, type ServerMessage } from '@taproot/shared';
+import { Hono, type Context } from 'hono';
 import { z } from 'zod';
 import { createAgentApi } from './agentApi.js';
+import {
+  createChatDispatch,
+  type ChatDispatch,
+  type ChatRequestResult,
+} from './chatDispatch.js';
 import { getChatMessages, listChats } from './chatQueries.js';
 import type { Store } from './db.js';
 import { applyOps, ensurePage, saveDocMarkdown } from './ops.js';
@@ -42,13 +43,17 @@ const dateRangeQuery = zValidator('query', dateRangeSchema, (result, c) => {
 // routes must stay chained on one expression: hc<ApiType> infers the client
 // from the accumulated type, and separate `api.get(...)` statements lose it.
 // calendarId: the synced Google calendar; null = sync not configured.
-// chat: whether user messages are delivered to the assistant.
+// chat: delivers user messages to the assistant; the default is chat off.
 export function createApi(
   store: Store,
   broadcast: (message: ServerMessage) => void,
   calendarId: string | null = null,
-  chat: ChatConfigStatus = { configured: false },
+  chat: ChatDispatch = createChatDispatch(store, null, { broadcast }),
 ) {
+  const chatResponse = (c: Context, result: ChatRequestResult) =>
+    result.ok
+      ? c.json({ ok: true as const }, 200)
+      : c.json({ error: result.error }, result.status);
   return new Hono()
     .get('/pages', (c) => c.json(listPages(store), 200))
     .get('/calendar/events', dateRangeQuery, (c) =>
@@ -60,7 +65,13 @@ export function createApi(
       c.json(getDoneTasks(store, c.req.valid('query')), 200),
     )
     .get('/chats', (c) => c.json(listChats(store), 200))
-    .get('/chats/config', (c) => c.json(chat, 200))
+    .get('/chats/config', (c) => c.json(chat.status, 200))
+    .post('/chats/:blockId/stop', (c) =>
+      chatResponse(c, chat.stop(c.req.param('blockId'))),
+    )
+    .post('/chats/:blockId/retry', (c) =>
+      chatResponse(c, chat.retry(c.req.param('blockId'))),
+    )
     .get('/chats/:blockId/messages', (c) => {
       const payload = getChatMessages(store, c.req.param('blockId'));
       return payload

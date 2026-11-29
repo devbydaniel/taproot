@@ -140,4 +140,18 @@ export const api = {
     ),
   /** whether the server delivers chat messages to the assistant */
   getChatConfig: () => unwrap(client.chats.config.$get()),
+  /** abort the assistant's run; the stopped notice and idle status arrive as ops */
+  stopChat: (blockId: string) =>
+    unwrap(
+      client.chats[':blockId'].stop.$post({
+        param: { blockId: encodeURIComponent(blockId) },
+      }),
+    ),
+  /** send the latest user message again after a not-delivered notice */
+  retryChat: (blockId: string) =>
+    unwrap(
+      client.chats[':blockId'].retry.$post({
+        param: { blockId: encodeURIComponent(blockId) },
+      }),
+    ),
 };

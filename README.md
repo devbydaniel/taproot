@@ -59,6 +59,18 @@ TAPROOT_GOOGLE_CLIENT_ID=… TAPROOT_GOOGLE_CLIENT_SECRET=… npm run calendar:t
 
 The server syncs at startup and every 5 minutes over today −7 to +56 days and keeps only id, title, start, end, all-day flag, status, Meet link and event link. `GET /api/calendar/events?start=YYYY-MM-DD&end=YYYY-MM-DD` (Berlin dates, end exclusive) returns the cached events plus the sync status.
 
+### Assistant chats (optional)
+
+Chat blocks talk to the assistant through agentqueue's `taproot` trigger. Without these variables chat is off: chat blocks can still be created, and the composer says chat isn't configured.
+
+| Variable                            |                                                       |
+| ----------------------------------- | ----------------------------------------------------- |
+| `TAPROOT_AGENTQUEUE_URL`            | agentqueue's base URL, e.g. `http://agentqueue:3000`  |
+| `TAPROOT_AGENTQUEUE_SIGNING_SECRET` | shared secret for the webhook's HMAC-SHA256 signature |
+| `TAPROOT_AGENTQUEUE_TRIGGER`        | optional, defaults to `taproot`                       |
+
+Each user message goes to `POST {url}/webhooks/taproot/{trigger}`, signed in the `Taproot-Signature` header (hex HMAC-SHA256 of the raw body). Network errors and 5xx are retried three times (after about 1 s, 4 s and 10 s); after that the chat shows "Not delivered to the assistant". agentqueue reports back through `POST /api/agent/chats/:chatId/activities`.
+
 No auth built in — put it behind a reverse proxy (Authelia, basic auth, Tailscale) if exposed.
 
 Taproot is an installable PWA with full offline support: visited pages render from a local cache, and edits made offline queue in IndexedDB and replay when the server is reachable again. The service worker needs a secure context — serve over https (reverse proxy) or localhost; on plain http the app works, just without the offline shell.

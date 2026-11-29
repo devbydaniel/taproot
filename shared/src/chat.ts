@@ -1,5 +1,5 @@
 import { CHAT_MESSAGE_MAX } from './ops.js';
-import type { BlockKind, ChatStatus } from './types.js';
+import type { BlockKind, ChatMessage, ChatStatus } from './types.js';
 
 /**
  * Kinds whose block text is content — indexed for refs/tasks and rewritten by
@@ -24,6 +24,22 @@ export function chatStatus(data: string | null): ChatStatus {
 /** The `data` payload that stores a chat status (written with update_data). */
 export function chatStatusData(status: ChatStatus): string {
   return JSON.stringify({ status });
+}
+
+const NOT_DELIVERED_PREFIX = 'Not delivered to the assistant: ';
+
+/** The `error` notice stored when a user message couldn't be delivered. */
+export function notDeliveredNotice(reason: string): string {
+  return `${NOT_DELIVERED_PREFIX}${reason}`;
+}
+
+/** Whether a message is a failed-delivery notice — the one Retry is for. */
+export function isNotDeliveredNotice(
+  message: Pick<ChatMessage, 'role' | 'text'>,
+): boolean {
+  return (
+    message.role === 'error' && message.text.startsWith(NOT_DELIVERED_PREFIX)
+  );
 }
 
 /** Cut a message to the stored length cap, marking the cut with '…'. */
