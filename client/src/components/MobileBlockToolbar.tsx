@@ -3,6 +3,7 @@ import {
   IndentIncrease,
   Link,
   MessagesSquare,
+  SquareCheck,
 } from 'lucide-react';
 import { Button } from './ui/button';
 
@@ -66,13 +67,14 @@ export function MobileBlockToolbar({
       <Button
         type="button"
         variant="ghost"
-        className="h-11 px-3 text-xs font-semibold tracking-wide"
+        size="icon"
+        className="size-11"
         aria-label="Mark block as TODO"
         title="Mark block as TODO"
         onPointerDown={preserveEditorFocus}
         onClick={onAddTodo}
       >
-        TODO
+        <SquareCheck />
       </Button>
       <Button
         type="button"
