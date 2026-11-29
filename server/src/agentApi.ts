@@ -1,7 +1,9 @@
 import { createRoute, OpenAPIHono, z } from '@hono/zod-openapi';
 import { isDailyTitle, type Op, type ServerMessage } from '@taproot/shared';
 import {
+  agentChats,
   agentGetBlock,
+  agentGetChat,
   agentGetPage,
   agentJournal,
   agentOverview,
@@ -13,6 +15,8 @@ import {
 import {
   agentAppendResultSchema,
   agentBlockPayloadSchema,
+  agentChatListPayloadSchema,
+  agentChatPayloadSchema,
   agentDeleteResultSchema,
   agentJournalPayloadSchema,
   agentMoveResultSchema,
@@ -77,6 +81,14 @@ const blockIdParams = z.object({
 
 const chatIdParams = z.object({
   chatId: z.string().describe('Id of the chat block'),
+});
+
+const chatsQuerySchema = z.object({
+  limit: z
+    .string()
+    .regex(/^\d+$/)
+    .optional()
+    .describe('Max chats, 1-200 (default 50)'),
 });
 
 const searchQuerySchema = z.object({
@@ -302,6 +314,41 @@ const routes = {
       404: notFound,
     },
   }),
+  listChats: createRoute({
+    method: 'get',
+    path: '/chats',
+    operationId: 'listChats',
+    summary:
+      'Chats with the assistant, newest activity first — find the conversation to read with GET /chat/{id}',
+    request: { query: chatsQuerySchema },
+    responses: {
+      200: jsonResponse(agentChatListPayloadSchema, 'Chats, newest first'),
+      400: badRequest,
+    },
+  }),
+  getChat: createRoute({
+    method: 'get',
+    path: '/chat/{id}',
+    operationId: 'getChat',
+    summary:
+      "Read a chat's transcript, e.g. to pick up what was discussed in another chat (read-only)",
+    request: {
+      params: z.object({
+        id: z
+          .string()
+          .describe(
+            "Chat id: the id of a block with kind 'chat', or from GET /chats",
+          ),
+      }),
+    },
+    responses: {
+      200: jsonResponse(
+        agentChatPayloadSchema,
+        'The chat, the context its assistant got, and its messages oldest first',
+      ),
+      404: jsonResponse(errorSchema, 'The block is missing or not a chat'),
+    },
+  }),
   chatActivity: createRoute({
     method: 'post',
     path: '/chats/{chatId}/activities',
@@ -325,6 +372,7 @@ Concepts:
 - A block is a task iff its text starts with 'TODO ' or 'DONE '. Prefer the task endpoint over editing the marker yourself.
 - An <every ...> token in a task makes it recurring; completing it via the task endpoint spawns the next instance.
 - Blocks are ordered by their array position; ids come back from every read and write — keep them for follow-up edits.
+- A block with kind 'chat' is a conversation with the assistant; its text is the title, its id the chat id. GET /chats lists chats, GET /chat/{id} reads a transcript. Agents only read chats; the activities endpoint is for agentqueue.
 
 Start with GET /overview. Errors are always {"error": "..."} and say what to do instead.`;
 
@@ -430,6 +478,17 @@ export function createAgentApi(
       if (isFailure(out)) return c.json({ error: out.error }, out.status);
       emit(out.ops);
       return c.json(out.result, 200);
+    })
+    .openapi(routes.listChats, (c) =>
+      c.json(
+        agentChats(store, { limit: num(c.req.valid('query').limit) }),
+        200,
+      ),
+    )
+    .openapi(routes.getChat, (c) => {
+      const out = agentGetChat(store, c.req.valid('param').id);
+      if (isFailure(out)) return c.json({ error: out.error }, out.status);
+      return c.json(out, 200);
     })
     .openapi(routes.chatActivity, (c) => {
       const { chatId } = c.req.valid('param');

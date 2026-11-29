@@ -4,6 +4,7 @@ import {
   suggestDailyTitles,
   todayTitle,
   type Block,
+  type ChatListItem,
   type LinkedRefGroup,
   type Op,
   type Page,
@@ -16,6 +17,8 @@ import {
   isFailure,
   type AgentBlockNode,
   type AgentBlockPayload,
+  type AgentChatListPayload,
+  type AgentChatPayload,
   type AgentFailure,
   type AgentJournalPayload,
   type AgentOverview,
@@ -28,6 +31,8 @@ import {
   type AgentWrite,
   type PageTarget,
 } from './agentSchemas.js';
+import { berlinIso } from './berlinTime.js';
+import { getChatTranscript, listChats } from './chatQueries.js';
 import type { Store } from './db.js';
 import { applyOps } from './ops.js';
 import {
@@ -417,5 +422,49 @@ export function agentJournal(
       linkedRefs: toRefGroups(day.linkedRefs),
     })),
     hasMore: journal.hasMore,
+  };
+}
+
+/** The fields the chat list and the transcript share. */
+const chatSummary = (chat: ChatListItem) => ({
+  id: chat.block.id,
+  title: chat.block.text,
+  page: pageRef(chat.page),
+  status: chat.status,
+  messageCount: chat.messageCount,
+  lastActivityAt: berlinIso(chat.lastActivityAt),
+});
+
+/** Every chat, newest activity first, cut to `limit` (1-200, default 50). */
+export function agentChats(
+  store: Store,
+  opts: { limit?: number } = {},
+): AgentChatListPayload {
+  const limit = Math.min(Math.max(opts.limit ?? 50, 1), 200);
+  return { chats: listChats(store).chats.slice(0, limit).map(chatSummary) };
+}
+
+/** One chat's transcript with the context its assistant got. */
+export function agentGetChat(
+  store: Store,
+  id: string,
+): AgentChatPayload | AgentFailure<404> {
+  const chat = getChatTranscript(store, id);
+  if (!chat) {
+    return getBlock(store, id)
+      ? fail(
+          404,
+          `block '${id}' is not a chat — chat ids are blocks with kind 'chat', or come from GET /chats`,
+        )
+      : fail(404, `chat '${id}' not found — chat ids come from GET /chats`);
+  }
+  return {
+    ...chatSummary(chat),
+    ancestors: chat.ancestors,
+    messages: chat.messages.map((message) => ({
+      role: message.role,
+      text: message.text,
+      at: berlinIso(message.createdAt),
+    })),
   };
 }

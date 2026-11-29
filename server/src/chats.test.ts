@@ -1,6 +1,11 @@
 import { CHAT_MESSAGE_MAX, chatStatusData, type Op } from '@taproot/shared';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { agentGetBlock, agentGetPage } from './agent.js';
+import {
+  agentChats,
+  agentGetBlock,
+  agentGetChat,
+  agentGetPage,
+} from './agent.js';
 import { createApi } from './app.js';
 import { createStore, type Store } from './db.js';
 import { applyOps, ensurePage, reindexTasks } from './ops.js';
@@ -438,5 +443,202 @@ describe('agent API', () => {
     const serialized = JSON.stringify([result, agentGetBlock(store, 'c1')]);
     expect(serialized).not.toContain('working');
     expect(serialized).not.toContain('secret');
+  });
+});
+
+describe('agent chat reads', () => {
+  const get = async (path: string) => {
+    const res = await createApi(store, vi.fn()).request(`/agent${path}`);
+    return { status: res.status, body: await res.json() };
+  };
+
+  it('lists chats by last activity, cut to limit', async () => {
+    let trips, home;
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(Date.parse('2026-07-01T10:00:00Z'));
+      trips = createChat('summer', 'Summer plans', 'Trips');
+      vi.setSystemTime(Date.parse('2026-11-28T09:00:00Z'));
+      home = createChat('quiet');
+      vi.setSystemTime(Date.parse('2026-11-29T13:05:09.500Z'));
+      applyOps(store, [
+        userMessage('m1', 'summer'),
+        { type: 'update_data', id: 'summer', data: chatStatusData('working') },
+      ]);
+    } finally {
+      vi.useRealTimers();
+    }
+
+    const all = await get('/chats');
+    expect(all.status).toBe(200);
+    expect(all.body).toEqual({
+      chats: [
+        {
+          id: 'summer',
+          title: 'Summer plans',
+          page: { id: trips.id, title: 'Trips' },
+          status: 'working',
+          messageCount: 1,
+          lastActivityAt: '2026-11-29T14:05:09+01:00',
+        },
+        {
+          id: 'quiet',
+          // untitled
+          title: '',
+          page: { id: home.id, title: 'Home' },
+          status: 'idle',
+          messageCount: 0,
+          lastActivityAt: '2026-11-28T10:00:00+01:00',
+        },
+      ],
+    });
+
+    const one = await get('/chats?limit=1');
+    expect(one.body).toMatchObject({ chats: [{ id: 'summer' }] });
+    expect((one.body as { chats: unknown[] }).chats).toHaveLength(1);
+    expect((await get('/chats?limit=many')).status).toBe(400);
+  });
+
+  it('caps the list at 200 chats', () => {
+    for (let i = 0; i < 201; i++) createChat(`c${i}`);
+    expect(agentChats(store, { limit: 500 }).chats).toHaveLength(200);
+    expect(agentChats(store).chats).toHaveLength(50);
+  });
+
+  it('returns a transcript oldest first, with the ancestors outermost first', async () => {
+    const page = ensurePage(store, 'Q1 hiring plan');
+    applyOps(store, [
+      {
+        type: 'create_block',
+        id: 'p1',
+        pageId: page.id,
+        parentId: null,
+        orderKey: 'a0',
+        text: 'Hiring',
+      },
+      {
+        type: 'create_block',
+        id: 'p2',
+        pageId: page.id,
+        parentId: 'p1',
+        orderKey: 'a0',
+        text: 'Senior backend role',
+      },
+      {
+        type: 'create_block',
+        id: 'c1',
+        pageId: page.id,
+        parentId: 'p2',
+        orderKey: 'a0',
+        text: 'Job ad',
+      },
+      { type: 'set_kind', id: 'c1', kind: 'chat' },
+    ]);
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(Date.parse('2026-07-01T10:00:00Z'));
+      applyOps(store, [userMessage('m2', 'c1', 'draft the job ad')]);
+      vi.setSystemTime(Date.parse('2026-07-01T10:00:30Z'));
+      applyOps(store, [
+        {
+          type: 'add_chat_message',
+          id: 'm1',
+          blockId: 'c1',
+          role: 'assistant',
+          text: '**Senior backend engineer**',
+        },
+        {
+          type: 'add_chat_message',
+          id: 'm0',
+          blockId: 'c1',
+          role: 'stopped',
+          text: 'Stopped',
+        },
+      ]);
+    } finally {
+      vi.useRealTimers();
+    }
+
+    const chat = await get('/chat/c1');
+    expect(chat.status).toBe(200);
+    expect(chat.body).toEqual({
+      id: 'c1',
+      title: 'Job ad',
+      page: { id: page.id, title: 'Q1 hiring plan' },
+      status: 'idle',
+      messageCount: 3,
+      lastActivityAt: '2026-07-01T12:00:30+02:00',
+      ancestors: ['Hiring', 'Senior backend role'],
+      messages: [
+        {
+          role: 'user',
+          text: 'draft the job ad',
+          at: '2026-07-01T12:00:00+02:00',
+        },
+        {
+          role: 'assistant',
+          text: '**Senior backend engineer**',
+          at: '2026-07-01T12:00:30+02:00',
+        },
+        { role: 'stopped', text: 'Stopped', at: '2026-07-01T12:00:30+02:00' },
+      ],
+    });
+  });
+
+  it('gives an untitled chat without messages an empty transcript', () => {
+    createChat('c1');
+    expect(agentGetChat(store, 'c1')).toMatchObject({
+      title: '',
+      ancestors: [],
+      messages: [],
+      messageCount: 0,
+    });
+  });
+
+  it('answers 404 for a missing block and a non-chat block', async () => {
+    const page = ensurePage(store, 'Home');
+    applyOps(store, [
+      {
+        type: 'create_block',
+        id: 't1',
+        pageId: page.id,
+        parentId: null,
+        orderKey: 'a0',
+        text: 'plain',
+      },
+    ]);
+    const missing = await get('/chat/nope');
+    expect(missing.status).toBe(404);
+    expect(JSON.stringify(missing.body)).toMatch(/not found/);
+    const plain = await get('/chat/t1');
+    expect(plain.status).toBe(404);
+    expect(JSON.stringify(plain.body)).toMatch(/not a chat/);
+  });
+
+  it('reads a transcript in a fixed number of queries', () => {
+    const countQueries = () => {
+      const spy = vi.spyOn(store.sqlite, 'prepare');
+      agentGetChat(store, 'c1');
+      const count = spy.mock.calls.length;
+      spy.mockRestore();
+      return count;
+    };
+    createChat('c1');
+    applyOps(store, [userMessage('m1', 'c1')]);
+    const one = countQueries();
+    applyOps(
+      store,
+      Array.from({ length: 5 }, (_, i) => userMessage(`n${i}`, 'c1')),
+    );
+    expect(one).toBeGreaterThan(0);
+    expect(countQueries()).toBe(one);
+  });
+
+  it('documents both reads in openapi.json', async () => {
+    const doc = (await get('/openapi.json')).body as {
+      paths: Record<string, Record<string, unknown>>;
+    };
+    expect(doc.paths['/chats']?.get).toBeDefined();
+    expect(doc.paths['/chat/{id}']?.get).toBeDefined();
   });
 });

@@ -1,8 +1,12 @@
 import {
   chatStatus,
+  type Block,
+  type ChatListItem,
   type ChatListPayload,
+  type ChatMessage,
   type ChatMessagesPayload,
   type ChatStatus,
+  type Page,
 } from '@taproot/shared';
 import { and, asc, eq, sql } from 'drizzle-orm';
 import type { Store } from './db.js';
@@ -23,14 +27,20 @@ export function getChatMessages(
     .where(eq(blocks.id, blockId))
     .get();
   if (block?.kind !== 'chat') return null;
-  const messages = store.db
-    .select()
-    .from(chatMessages)
-    .where(eq(chatMessages.blockId, blockId))
-    // rowid breaks ties between messages stored in the same millisecond
-    .orderBy(asc(chatMessages.createdAt), sql`rowid`)
-    .all();
-  return { messages };
+  return { messages: messagesOf(store, blockId) };
+}
+
+/** A chat's messages, oldest first. */
+function messagesOf(store: Store, blockId: string): ChatMessage[] {
+  return (
+    store.db
+      .select()
+      .from(chatMessages)
+      .where(eq(chatMessages.blockId, blockId))
+      // rowid breaks ties between messages stored in the same millisecond
+      .orderBy(asc(chatMessages.createdAt), sql`rowid`)
+      .all()
+  );
 }
 
 /** A chat's status; null when the block is missing or not a chat. */
@@ -58,28 +68,66 @@ export function getChatContext(
   store: Store,
   blockId: string,
 ): ChatContext | null {
+  const chat = chatInContext(store, blockId);
+  return (
+    chat && {
+      page: { id: chat.page.id, title: chat.page.title },
+      ancestors: chat.ancestors,
+    }
+  );
+}
+
+/** One chat with everything the agent API's transcript read shows. */
+export interface ChatTranscript extends ChatListItem {
+  /** ancestor block texts, outermost first, as in ChatContext */
+  ancestors: string[];
+  /** oldest first */
+  messages: ChatMessage[];
+}
+
+/**
+ * A chat with its place, status and messages; null when the block is missing
+ * or not a chat. Three queries, however long the chat or deep the page.
+ */
+export function getChatTranscript(
+  store: Store,
+  blockId: string,
+): ChatTranscript | null {
+  const chat = chatInContext(store, blockId);
+  if (!chat) return null;
+  const messages = messagesOf(store, blockId);
+  return {
+    ...chat,
+    // the latest message is the last one: messages come oldest first
+    lastActivityAt: messages.at(-1)?.createdAt ?? chat.block.createdAt,
+    messageCount: messages.length,
+    status: chatStatus(chat.block.data),
+    messages,
+  };
+}
+
+/** A chat block with its page and ancestor texts; two queries. */
+function chatInContext(
+  store: Store,
+  blockId: string,
+): { block: Block; page: Page; ancestors: string[] } | null {
   const chat = store.db
-    .select({
-      kind: blocks.kind,
-      parentId: blocks.parentId,
-      pageId: pages.id,
-      pageTitle: pages.title,
-    })
+    .select({ block: blocks, page: pages })
     .from(blocks)
     .innerJoin(pages, eq(blocks.pageId, pages.id))
     .where(eq(blocks.id, blockId))
     .get();
-  if (chat?.kind !== 'chat') return null;
+  if (chat?.block.kind !== 'chat') return null;
   // the page's tree without block data: a doc's markdown can be megabytes
   const pageBlocks = store.db
     .select({ id: blocks.id, parentId: blocks.parentId, text: blocks.text })
     .from(blocks)
-    .where(eq(blocks.pageId, chat.pageId))
+    .where(eq(blocks.pageId, chat.page.id))
     .all();
   const byId = new Map(pageBlocks.map((block) => [block.id, block]));
   return {
-    page: { id: chat.pageId, title: chat.pageTitle },
-    ancestors: ancestorChain(byId, chat).map((block) => block.text),
+    ...chat,
+    ancestors: ancestorChain(byId, chat.block).map((block) => block.text),
   };
 }
 

@@ -1,5 +1,5 @@
 import { z } from '@hono/zod-openapi';
-import type { BlockKind, Op } from '@taproot/shared';
+import { CHAT_ROLES, type BlockKind, type Op } from '@taproot/shared';
 
 // ---------------------------------------------------------------------------
 // Shapes of the agent API, defined once as zod schemas like the op shapes:
@@ -44,6 +44,8 @@ export const fail = <S extends 400 | 404>(
 // Block trees: agents see nested {id, text, children} — never orderKeys
 // (order is array order), never collapsed/timestamps, and drawing/doc/chat
 // payloads stay opaque (kind marks them, data and chat messages are withheld).
+// Timestamps appear in one place only: the chat reads (GET /chats,
+// GET /chat/{id}), as ISO 8601 in Europe/Berlin with offset.
 // ---------------------------------------------------------------------------
 
 export interface AgentBlockNode {
@@ -66,7 +68,7 @@ const agentBlockNodeSchema: z.ZodType<AgentBlockNode> = z
         .enum(['drawing', 'doc', 'chat'])
         .optional()
         .describe(
-          "Present only for non-text blocks. drawing/doc: their content is opaque — do not edit their text. chat: a conversation with the assistant; the text is the chat's title, its messages are not exposed",
+          "Present only for non-text blocks. drawing/doc: their content is opaque — do not edit their text. chat: a conversation with the assistant; the text is the chat's title and the id is the chat id — read its messages with GET /chat/{id}",
         ),
       children: z
         .array(agentBlockNodeSchema)
@@ -250,6 +252,63 @@ export const agentJournalPayloadSchema = z
   })
   .openapi('JournalPayload');
 export type AgentJournalPayload = z.infer<typeof agentJournalPayloadSchema>;
+
+const berlinTimestamp = (what: string) =>
+  z
+    .string()
+    .describe(
+      `${what}: ISO 8601 in Europe/Berlin with offset, e.g. 2026-11-29T14:05:09+01:00`,
+    );
+
+const agentChatSummarySchema = z.object({
+  id: z.string().describe('The chat block id (the chat id)'),
+  title: z
+    .string()
+    .describe("The chat block's text; '' when the chat is untitled"),
+  page: pageRefSchema.describe('The page the chat block lives on'),
+  status: z
+    .enum(['idle', 'working'])
+    .describe('working: the assistant is running for this chat right now'),
+  messageCount: z.number(),
+  lastActivityAt: berlinTimestamp(
+    "The latest message, otherwise the chat block's creation",
+  ),
+});
+
+export const agentChatListPayloadSchema = z
+  .object({
+    chats: z
+      .array(agentChatSummarySchema.openapi('ChatSummary'))
+      .describe('Chats, newest activity first'),
+  })
+  .openapi('ChatListPayload');
+export type AgentChatListPayload = z.infer<typeof agentChatListPayloadSchema>;
+
+export const agentChatPayloadSchema = agentChatSummarySchema
+  .extend({
+    ancestors: z
+      .array(z.string())
+      .describe(
+        "Texts of the chat block's ancestor blocks, outermost first — the context the assistant got with the first message",
+      ),
+    messages: z
+      .array(
+        z
+          .object({
+            role: z
+              .enum(CHAT_ROLES)
+              .describe(
+                'user: a message to the assistant; assistant: its answer (markdown); error, stopped: notices about a failed or stopped run',
+              ),
+            text: z.string(),
+            at: berlinTimestamp('When the message was stored'),
+          })
+          .openapi('ChatMessage'),
+      )
+      .describe('The conversation, oldest first'),
+  })
+  .openapi('ChatPayload');
+export type AgentChatPayload = z.infer<typeof agentChatPayloadSchema>;
 
 // ---------------------------------------------------------------------------
 // Write requests and results
