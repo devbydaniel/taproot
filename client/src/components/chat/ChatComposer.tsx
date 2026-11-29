@@ -48,12 +48,16 @@ export function ChatComposer({
   const tooLong = text.length > CHAT_USER_MESSAGE_MAX;
   const canSend = !disabled && !tooLong && text.trim() !== '';
 
-  // useOpenChat({ focusComposer }): take focus once the box is enabled
+  // entering a chat, or useOpenChat({ focusComposer }) on the one already
+  // open: take focus once the chat config is known; skipped while unusable
+  const enteredId = useRef<string | null>(null);
   useEffect(() => {
-    if (!wantsFocus || disabled) return;
-    textareaRef.current?.focus();
-    useStore.getState().setChatComposerFocus(null);
-  }, [wantsFocus, disabled]);
+    if (configured === null) return;
+    if (enteredId.current === blockId && !wantsFocus) return;
+    enteredId.current = blockId;
+    if (wantsFocus) useStore.getState().setChatComposerFocus(null);
+    if (!disabled) textareaRef.current?.focus();
+  }, [blockId, configured, wantsFocus, disabled]);
 
   const send = () => {
     if (!canSend) return;

@@ -48,7 +48,7 @@ export function ChatBlock({
     if (isFocused) rowRef.current?.focus();
   }, [isFocused]);
 
-  const open = () => openChat(block.id);
+  const open = () => openChat(block.id, { focusComposer: true });
 
   const remove = () => {
     if (!window.confirm('Delete this chat and all its messages?')) return;
