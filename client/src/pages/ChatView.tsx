@@ -1,7 +1,8 @@
 import type { Block, ZoomPayload } from '@taproot/shared';
-import { ListTree } from 'lucide-react';
-import { useEffect, useState } from 'react';
-import { Link } from 'wouter';
+import { ListTree, Pencil, Trash2 } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
+import { Link, useLocation } from 'wouter';
+import * as actions from '@/actions';
 import { BlockContent } from '@/components/BlockContent';
 import { BlockEditor } from '@/components/BlockEditor';
 import { RefBreadcrumb } from '@/components/Breadcrumb';
@@ -14,6 +15,7 @@ import { api } from '@/lib/api';
 import { useMarkChatSeen } from '@/lib/chats';
 import { installChatMessages, installMergedBlocks } from '@/lib/offline/sync';
 import type { OutlineCtx } from '@/lib/outline';
+import { usePaletteActions, type PaletteAction } from '@/lib/palette';
 import { useStore } from '@/store';
 
 /** the chat's title as a heading that edits inline like any block text */
@@ -102,8 +104,37 @@ export function ChatView({
   const remoteEpoch = useStore((s) => s.remoteEpoch);
   const online = useStore((s) => s.connectivity === 'online');
   const liveBlock = useStore((s) => s.blocks[id]);
+  const [, navigate] = useLocation();
   // on screen means read: clears "needs attention", also for new replies
   useMarkChatSeen(id);
+  const origin = surface === 'right' ? `right:chat:${id}` : `chat:${id}`;
+  const pageId = place?.page.id;
+  const isChat = liveBlock?.kind === 'chat';
+
+  // the palette's chat actions, for the chat in the main view
+  const paletteActions = useMemo<PaletteAction[] | null>(() => {
+    if (surface !== 'main' || pageId === undefined || !isChat) return null;
+    return [
+      {
+        id: 'chat-rename',
+        label: 'Rename chat',
+        icon: Pencil,
+        run: () =>
+          useStore.getState().setFocus({ blockId: id, cursor: 'end', origin }),
+      },
+      {
+        id: 'chat-delete',
+        label: 'Delete chat',
+        icon: Trash2,
+        run: () => {
+          if (!window.confirm('Delete this chat and all its messages?')) return;
+          actions.deleteBlock(id, { pageId, rootParentId: id, origin });
+          navigate('/chats');
+        },
+      },
+    ];
+  }, [surface, pageId, isChat, id, origin, navigate]);
+  usePaletteActions('Chat', paletteActions);
 
   // the block and where it sits; refetched like ZoomView, so a move or a
   // rename elsewhere shows up
@@ -174,11 +205,7 @@ export function ChatView({
       />
     );
 
-  const ctx: OutlineCtx = {
-    pageId: place.page.id,
-    rootParentId: id,
-    origin: surface === 'right' ? `right:chat:${id}` : `chat:${id}`,
-  };
+  const ctx: OutlineCtx = { pageId: place.page.id, rootParentId: id, origin };
 
   return (
     <PageShell

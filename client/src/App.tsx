@@ -36,6 +36,12 @@ function AppWorkspace() {
   }, []);
 
   useHotkey('Mod+J', () => navigate('/journal'));
+  // the sidebar's sections, in its order
+  useHotkey('Mod+1', () => navigate('/journal'));
+  useHotkey('Mod+2', () => navigate('/pages'));
+  useHotkey('Mod+3', () => navigate('/tasks'));
+  useHotkey('Mod+4', () => navigate('/calendar'));
+  useHotkey('Mod+5', () => navigate('/chats'));
 
   // keeps the store's page list fresh for the [[ autocomplete and the pages
   // view; location is a dep so auto-created pages show up after navigation

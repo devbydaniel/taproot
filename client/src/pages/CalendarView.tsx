@@ -19,7 +19,15 @@ import {
   type CalendarSyncStatus,
 } from '@taproot/shared';
 import { useHotkey } from '@tanstack/react-hotkeys';
-import { ChevronLeft, ChevronRight, ListTodo } from 'lucide-react';
+import {
+  Calendar1,
+  CalendarCheck,
+  CalendarDays,
+  CalendarRange,
+  ChevronLeft,
+  ChevronRight,
+  ListTodo,
+} from 'lucide-react';
 import { useMemo, useRef, useState, type ReactNode } from 'react';
 import { useLocation } from 'wouter';
 import { scheduleTask, toggleTaskCheckbox } from '@/actions';
@@ -55,13 +63,14 @@ import {
 } from '@/lib/calendar';
 import { useRightPane } from '@/lib/rightPane';
 import { shouldOpenInRightPane } from '@/lib/rightPaneGesture';
+import { usePaletteActions, type PaletteAction } from '@/lib/palette';
 import { cn } from '@/lib/utils';
 import { useStore } from '@/store';
 
 const VIEWS = [
-  { type: 'timeGridWorkWeek', label: 'Work week' },
-  { type: 'timeGridWeek', label: 'Week' },
-  { type: 'timeGridDay', label: 'Day' },
+  { type: 'timeGridWorkWeek', label: 'Work week', icon: CalendarRange },
+  { type: 'timeGridWeek', label: 'Week', icon: CalendarDays },
+  { type: 'timeGridDay', label: 'Day', icon: Calendar1 },
 ] as const;
 
 /** the week view without Saturday and Sunday */
@@ -212,6 +221,26 @@ export function CalendarView() {
   };
 
   const calendar = () => calendarRef.current?.getApi();
+
+  // the palette's calendar actions: switch to each view, go to today
+  const paletteActions = useMemo<PaletteAction[]>(() => {
+    const api = () => calendarRef.current?.getApi();
+    return [
+      ...VIEWS.map((option) => ({
+        id: `calendar-view-${option.type}`,
+        label: `${option.label} view`,
+        icon: option.icon,
+        run: () => api()?.changeView(option.type),
+      })),
+      {
+        id: 'calendar-today',
+        label: 'Go to today',
+        icon: CalendarCheck,
+        run: () => api()?.today(),
+      },
+    ];
+  }, []);
+  usePaletteActions('Calendar', paletteActions);
 
   const sidebar = (portalContainer?: HTMLElement | null) => (
     <CalendarTaskSidebar
