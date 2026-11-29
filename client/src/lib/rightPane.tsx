@@ -11,7 +11,9 @@ import { useStore } from '@/store';
 
 export type RightPaneTarget =
   | { kind: 'page'; id: string }
-  | { kind: 'block'; id: string; revealBlockId?: string };
+  | { kind: 'block'; id: string; revealBlockId?: string }
+  /** a chat block's conversation */
+  | { kind: 'chat'; id: string };
 
 interface RightPaneContextValue {
   target: RightPaneTarget | null;
@@ -30,7 +32,9 @@ export function RightPaneProvider({ children }: { children: ReactNode }) {
   const [target, setTarget] = useState<RightPaneTarget | null>(null);
   const targetBlockExists = useStore(
     (state) =>
-      target?.kind !== 'block' || state.blocks[target.id] !== undefined,
+      target === null ||
+      target.kind === 'page' ||
+      state.blocks[target.id] !== undefined,
   );
   const open = useCallback((next: RightPaneTarget) => {
     clearRightPaneFocus();

@@ -1,4 +1,4 @@
-import type { Block, Op, Page, PinFolder } from '@taproot/shared';
+import type { Block, ChatMessage, Op, Page, PinFolder } from '@taproot/shared';
 import { nanoid } from 'nanoid';
 import { useStore } from '@/store';
 import { cacheDelete, cachePut, createIdbQueueStorage } from './db';
@@ -165,6 +165,17 @@ export function installPageSnapshot(pageId: string, blocks: Block[]) {
 export function installMergedBlocks(blocks: Block[]) {
   const store = useStore.getState();
   store.mergeBlocks(blocks);
+  store.applyOps(overlayOps());
+}
+
+/**
+ * A chat's messages: the snapshot replaces the loaded list, and a user
+ * message still queued locally is laid back on top so a refetch racing the
+ * send can't hide it.
+ */
+export function installChatMessages(blockId: string, messages: ChatMessage[]) {
+  const store = useStore.getState();
+  store.loadChatMessages(blockId, messages);
   store.applyOps(overlayOps());
 }
 

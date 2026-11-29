@@ -20,6 +20,7 @@ import {
 } from '@taproot/shared';
 import { useEffect, useRef } from 'react';
 import * as actions from '@/actions';
+import { useOpenChat, type OpenChat } from '@/lib/chats';
 import { siblingsOf, type OutlineCtx } from '@/lib/outline';
 import { cn } from '@/lib/utils';
 import { useStore } from '@/store';
@@ -81,16 +82,40 @@ function pageReferenceCompletionSource(
   return { from: reference.from, options, filter: false };
 }
 
+interface SlashEnv {
+  /** the block's text without the command, e.g. a chat's title */
+  rest: string;
+  openChat: OpenChat;
+}
+
+interface SlashCommand {
+  name: string;
+  detail: string;
+  run: (blockId: string, origin: string | undefined, env: SlashEnv) => void;
+}
+
 /**
- * Slash commands: a block whose whole text is `/…` offers block-level
- * transformations. Add future commands here.
+ * Slash commands: a block whose text starts with `/…` (up to the cursor)
+ * offers block-level transformations. Add future commands here.
  */
-const SLASH_COMMANDS = [
+const SLASH_COMMANDS: readonly SlashCommand[] = [
   { name: 'draw', detail: 'insert a drawing', run: actions.convertToDrawing },
   { name: 'write', detail: 'write a document', run: actions.convertToDoc },
-] as const;
+  {
+    name: 'chat',
+    detail: 'chat with the assistant',
+    run: (blockId, _origin, env) => {
+      actions.convertToChat(blockId, env.rest);
+      env.openChat(blockId, { focusComposer: true });
+    },
+  },
+];
 
-function makeSlashCompletionSource(blockId: string, origin?: string) {
+function makeSlashCompletionSource(
+  blockId: string,
+  origin: string | undefined,
+  openChat: () => OpenChat,
+) {
   return (context: CompletionContext): CompletionResult | null => {
     const match = context.matchBefore(/^\/[a-zA-Z]*$/);
     if (!match) return null;
@@ -102,7 +127,16 @@ function makeSlashCompletionSource(blockId: string, origin?: string) {
     ).map((cmd) => ({
       label: `/${cmd.name}`,
       detail: cmd.detail,
-      apply: () => cmd.run(blockId, origin),
+      apply: (
+        view: EditorView,
+        _completion: unknown,
+        from: number,
+        to: number,
+      ) => {
+        const doc = view.state.doc.toString();
+        const rest = (doc.slice(0, from) + doc.slice(to)).trim();
+        cmd.run(blockId, origin, { rest, openChat: openChat() });
+      },
     }));
     if (options.length === 0) return null;
     return { from: match.from, filter: false, options };
@@ -132,6 +166,12 @@ export function BlockEditor({
 }: Props) {
   const containerRef = useRef<HTMLDivElement>(null);
   const viewRef = useRef<EditorView | null>(null);
+  // the editor is built once per block; slash commands read the latest
+  const openChat = useOpenChat();
+  const openChatRef = useRef(openChat);
+  useEffect(() => {
+    openChatRef.current = openChat;
+  }, [openChat]);
   const focused = useStore((s) => s.focused);
   const canIndent = useStore((s) => {
     const block = s.blocks[blockId];
@@ -254,7 +294,10 @@ export function BlockEditor({
               (cmd) => view.state.doc.toString().trim() === `/${cmd.name}`,
             );
             if (slash) {
-              slash.run(blockId, origin);
+              slash.run(blockId, origin, {
+                rest: '',
+                openChat: openChatRef.current,
+              });
               return true;
             }
             // Enter on an empty bullet outdents instead of splitting
@@ -389,7 +432,11 @@ export function BlockEditor({
             override: structural
               ? [
                   pageReferenceCompletionSource,
-                  makeSlashCompletionSource(blockId, origin),
+                  makeSlashCompletionSource(
+                    blockId,
+                    origin,
+                    () => openChatRef.current,
+                  ),
                 ]
               : [pageReferenceCompletionSource],
           }),

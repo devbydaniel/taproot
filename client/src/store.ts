@@ -38,6 +38,8 @@ interface OutlineState {
   openDrawingId: string | null;
   /** doc block whose fullscreen markdown editor is open, if any */
   openDocId: string | null;
+  /** chat whose composer should take focus as soon as it can (see useOpenChat) */
+  chatComposerFocusId: string | null;
   /** bumped whenever remote ops arrive, so views can refetch derived data (linked refs, sidebar) */
   remoteEpoch: number;
   /** bumped when the synced Google calendar may have changed (server message, reconnect) */
@@ -65,6 +67,7 @@ interface OutlineState {
   setFocus: (target: FocusTarget | null) => void;
   setOpenDrawing: (blockId: string | null) => void;
   setOpenDoc: (blockId: string | null) => void;
+  setChatComposerFocus: (blockId: string | null) => void;
 }
 
 /** the subtree rooted at rootId, found by fixpoint since blocks is unordered */
@@ -382,6 +385,7 @@ export const useStore = create<OutlineState>((set) => ({
   focused: null,
   openDrawingId: null,
   openDocId: null,
+  chatComposerFocusId: null,
   remoteEpoch: 0,
   calendarEpoch: 0,
   connectivity: 'online',
@@ -472,4 +476,5 @@ export const useStore = create<OutlineState>((set) => ({
   setFocus: (focused) => set({ focused }),
   setOpenDrawing: (openDrawingId) => set({ openDrawingId }),
   setOpenDoc: (openDocId) => set({ openDocId }),
+  setChatComposerFocus: (chatComposerFocusId) => set({ chatComposerFocusId }),
 }));

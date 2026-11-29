@@ -6,6 +6,7 @@ import { BlockEditor } from '@/components/BlockEditor';
 import { renderedPreview } from '@/components/Breadcrumb';
 import { BulletLink } from '@/components/Bullet';
 import { PageShell, type PageSurface } from '@/components/layout/PageShell';
+import { ChatBlock } from '@/components/chat/ChatBlock';
 import { DocBlock } from '@/components/doc/DocBlock';
 import { DrawingBlock } from '@/components/drawing/DrawingBlock';
 import { OutlineTree } from '@/components/OutlineTree';
@@ -181,6 +182,8 @@ function ContextRootRow({
           <DrawingBlock block={block} ctx={ctx} />
         ) : block.kind === 'doc' ? (
           <DocBlock block={block} ctx={ctx} />
+        ) : block.kind === 'chat' ? (
+          <ChatBlock block={block} ctx={ctx} />
         ) : (
           <BlockContent block={block} />
         )}
@@ -210,6 +213,12 @@ function ZoomTitle({
     return (
       <div className="mb-6">
         <DocBlock block={block} ctx={ctx} />
+      </div>
+    );
+  if (block.kind === 'chat')
+    return (
+      <div className="mb-6 flex">
+        <ChatBlock block={block} ctx={ctx} />
       </div>
     );
   if (isFocused)

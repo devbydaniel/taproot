@@ -1,6 +1,8 @@
 import {
   advanceRecurringTask,
   assignTaskPage,
+  CHAT_USER_MESSAGE_MAX,
+  chatTitleFromMessage,
   parseTask,
   rescheduleTask as rescheduleTaskText,
   scheduleTask as scheduleTaskText,
@@ -446,6 +448,55 @@ export function convertToDoc(blockId: string, origin?: string) {
 /** Persist a doc's raw markdown (the editor debounces its calls). */
 export function saveDoc(blockId: string, markdown: string) {
   dispatch([{ type: 'update_data', id: blockId, data: markdown }]);
+}
+
+// --- chat blocks ---
+
+/**
+ * '/chat': turn the block into a chat. `title` is what the block keeps once
+ * the command text is gone (usually nothing: the first message names it).
+ * Opening the chat is the caller's job — where depends on the viewport.
+ */
+export function convertToChat(blockId: string, title: string) {
+  const { blocks, setFocus } = useStore.getState();
+  if (!blocks[blockId]) return;
+  pendingText.delete(blockId);
+  flushText();
+  dispatch([
+    { type: 'update_text', id: blockId, text: title },
+    { type: 'set_kind', id: blockId, kind: 'chat' },
+  ]);
+  // the chat's composer takes focus, not the outline row
+  setFocus(null);
+}
+
+/**
+ * Send a user message. An untitled chat takes its title from the message.
+ * The server delivers it to the assistant once the op is stored (and marks
+ * the chat working), so there's nothing else to do here. False when the
+ * message is blank or over the limit.
+ */
+export function sendChatMessage(blockId: string, text: string): boolean {
+  const message = text.trim();
+  const block = useStore.getState().blocks[blockId];
+  if (block?.kind !== 'chat') return false;
+  if (message === '' || message.length > CHAT_USER_MESSAGE_MAX) return false;
+  flushText();
+  const ops: Op[] = [];
+  if (block.text.trim() === '') {
+    const title = chatTitleFromMessage(message);
+    if (title !== '')
+      ops.push({ type: 'update_text', id: blockId, text: title });
+  }
+  ops.push({
+    type: 'add_chat_message',
+    id: nanoid(),
+    blockId,
+    role: 'user',
+    text: message,
+  });
+  dispatch(ops);
+  return true;
 }
 
 /** Arrow navigation across blocks. dir -1 = previous, 1 = next in visible order. */

@@ -48,3 +48,17 @@ export function capChatMessage(text: string): string {
     ? text
     : `${text.slice(0, CHAT_MESSAGE_MAX - 1)}…`;
 }
+
+/** the longest title a chat gets from its first message */
+export const CHAT_AUTO_TITLE_MAX = 60;
+
+/**
+ * The title an untitled chat takes from its first message: the first
+ * non-blank line, trimmed and cut to CHAT_AUTO_TITLE_MAX characters (code
+ * points, so an emoji is never split). Empty when the message is blank.
+ */
+export function chatTitleFromMessage(text: string): string {
+  const line = text.split('\n').find((candidate) => candidate.trim() !== '');
+  if (line === undefined) return '';
+  return Array.from(line.trim()).slice(0, CHAT_AUTO_TITLE_MAX).join('').trim();
+}
