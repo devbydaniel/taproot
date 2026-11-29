@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.24.0](https://github.com/devbydaniel/taproot/compare/taproot-v0.23.1...taproot-v0.24.0) (2026-11-29)
+
+
+### Features
+
+* chat with the assistant from a /chat node ([a0b3953](https://github.com/devbydaniel/taproot/commit/a0b395344bb61acb2955d6fa70a43bcca14a188a))
+* list chats in a Chats view and start new ones ([ed20480](https://github.com/devbydaniel/taproot/commit/ed2048090d33888aaa7e9840810db37df91c2893))
+* read chat transcripts through the agent API ([04a27f2](https://github.com/devbydaniel/taproot/commit/04a27f24ad666653265c6fe00dd5468fb9ed0221))
+* send chat messages to the assistant via agentqueue ([7625a98](https://github.com/devbydaniel/taproot/commit/7625a98c1854d249c7163134de7256db5b9867ba))
+* store assistant chats and accept their activities ([0398644](https://github.com/devbydaniel/taproot/commit/03986449d2d6e222d2fa30f81fea1a210195b7f3))
+
 ## [0.23.1](https://github.com/devbydaniel/taproot/compare/taproot-v0.23.0...taproot-v0.23.1) (2026-11-27)
 
 
