@@ -6,9 +6,10 @@ Self-hosted fractal outliner (Roam-style): pages of nested blocks, `[[wikilinks]
 
 ```bash
 npm run dev                 # server :3000 + vite :5173 (proxy /api, /ws)
-npm test                    # vitest (shared + server op engine)
+npm test                    # vitest (shared, server, client)
 npm run typecheck           # tsc -p shared, server, client
 npm run format              # prettier
+npm run check               # prettier --check, eslint, typecheck, jscpd, knip, tests
 npm run build               # client → client/dist, served by server in prod
 npm run db:generate -w server   # regenerate migrations after editing schema.ts
 npm run calendar:token -w server   # mint the Google calendar refresh token (OAuth loopback flow)
@@ -16,7 +17,7 @@ npm run calendar:token -w server   # mint the Google calendar refresh token (OAu
 
 ## Layout
 
-- `shared/` — the domain core, pure (no Node APIs, no DB, no HTTP — it runs in the browser too): op schemas (`ops.ts`), entity/payload types (`types.ts`), wikilink parsing, task parsing, daily-title logic. Source-only package, imported as `@taproot/shared`.
+- `shared/` — the domain core, pure (no Node APIs, no DB, no HTTP — it runs in the browser too): op schemas (`ops.ts`), entity/payload types (`types.ts`), wikilink parsing, task parsing (+ recurrence, `<…>` tokens, date suggestions), daily-title logic, chat and pin-tree helpers. Source-only package, imported as `@taproot/shared`.
 - `server/` — Hono + `@hono/node-ws`, SQLite via drizzle (`better-sqlite3`, synchronous). Runs with `tsx`, no build step.
   - `schema.ts` — drizzle tables, **the single source of truth for the DB schema**
   - `drizzle/` — generated migrations, applied by `migrate()` in `db.ts` at startup
@@ -24,9 +25,12 @@ npm run calendar:token -w server   # mint the Google calendar refresh token (OAu
   - `queries.ts` — read path: returns payload types from `shared/`
   - `chatOps.ts`, `pinFolderOps.ts` — write side of chats and pin folders, run only from `applyOp` inside the `applyOps` transaction; `chatQueries.ts` — read side of chats
   - `chatDispatch.ts` — delivers chat user messages to the assistant: a signed webhook to agentqueue after the op transaction commits (`onUserMessages` hook in `chatOps.ts`); agentqueue reports back via `POST /api/agent/chats/:chatId/activities`. Its own writes (working status, not-delivered notices) go through `applyOps`. Off unless `TAPROOT_AGENTQUEUE_URL` and `TAPROOT_AGENTQUEUE_SIGNING_SECRET` are set (`TAPROOT_AGENTQUEUE_TRIGGER` defaults to `taproot`)
-  - `index.ts` — routes + WebSocket broadcast, no logic
-  - `calendarSync.ts` — read-only mirror of a Google calendar into `calendar_events` (every 5 min, today −7 … +56 days); `google.ts` is its HTTP client, `berlinTime.ts` its Europe/Berlin date math. Off unless `TAPROOT_GOOGLE_CLIENT_ID`, `TAPROOT_GOOGLE_CLIENT_SECRET` and `TAPROOT_GOOGLE_REFRESH_TOKEN` are set (`TAPROOT_GOOGLE_CALENDAR_ID` defaults to `primary`)
+  - `app.ts` — `/api` routes (`createApi`; the client's typed `hc<ApiType>` is inferred from it), no logic; `index.ts` — entry point: store, `/ws` broadcast, starts calendar sync and chat dispatch
+  - `agent.ts` (read side), `agentWrites.ts` (write side, via `applyOps`), `agentSchemas.ts` (zod shapes), `agentApi.ts` (routes) — title-addressed HTTP API for AI agents, mounted at `/api/agent`; the `createRoute` definitions generate the OpenAPI schema at `/api/agent/openapi.json`
+  - `seed.ts` — seeds an empty DB at startup via `applyOps`
+  - `calendarSync.ts` — read-only mirror of a Google calendar into `calendar_events` (every 5 min, today −7 … +56 days); `google.ts` is its HTTP client, `berlinTime.ts` its Europe/Berlin date math; `mintGoogleToken.ts` + `googleOAuthLoopback.ts` back `calendar:token`. Off unless `TAPROOT_GOOGLE_CLIENT_ID`, `TAPROOT_GOOGLE_CLIENT_SECRET` and `TAPROOT_GOOGLE_REFRESH_TOKEN` are set (`TAPROOT_GOOGLE_CALENDAR_ID` defaults to `primary`)
 - `client/` — Vite + React 19 + Tailwind 4 (design tokens in `index.css` — all colors/spacing come from there, never hardcode), zustand store, CodeMirror 6.
+  - `src/store.ts` — zustand store + the client op reducers (`applyOpTo*`); `src/actions.ts` — op-emitting actions; `src/lib/api.ts` — HTTP client; `src/lib/offline/` — durable op queue + read cache
   - `src/components/ui/` — vendored shadcn/ui components (excluded from eslint/jscpd/knip; edit freely but keep diffs against upstream minimal)
   - `src/components/layout/` — `PageShell` + `ContentHeader`: every route renders inside this frame (breadcrumb crumbs + actions slot); don't reinvent page scaffolding
 
@@ -34,7 +38,7 @@ npm run calendar:token -w server   # mint the Google calendar refresh token (OAu
 
 The one big architectural rule. `Op` shapes are defined **once**, as zod schemas in `shared/src/ops.ts`; the TS types are inferred from them (`z.infer`), so compile-time types and runtime validation cannot drift.
 
-Flow: client applies ops optimistically (`client/src/actions.ts` → `dispatch`) → POST `/api/ops` → server validates with `opsRequestSchema.safeParse` at the boundary → `applyOps` runs them in one transaction → broadcast over `/ws` → other clients apply them (clients ignore their own echo via `clientId`).
+Flow: client applies ops optimistically (`client/src/actions.ts` → `dispatch`) → durable offline queue (`client/src/lib/offline/`) → POST `/api/ops` → server validates against `opsRequestSchema` (`zValidator`) at the boundary → `applyOps` runs them in one transaction → broadcast over `/ws` → other clients apply them (clients ignore their own echo via `clientId`).
 
 `/ws` carries `ServerMessage` (`shared/src/types.ts`): `OpsBroadcast`, `CalendarBroadcast` (`type: 'calendar'`, sent when the cached Google events or the sync state change — refetch `/api/calendar/events`) and `ChatBroadcast` (`type: 'chat'`, the temporary tool status of a running assistant chat — never stored). Clients switch on `type` and ignore types they don't know.
 
@@ -44,11 +48,11 @@ Flow: client applies ops optimistically (`client/src/actions.ts` → `dispatch`)
 
 ## Invariants — do not break
 
-1. **All writes go through `applyOps`** (`server/src/ops.ts`). Never INSERT/UPDATE tables from anywhere else (`chatOps.ts`/`pinFolderOps.ts` run inside `applyOp` and `chatDispatch.ts` calls `applyOps` — not exceptions). Two documented exceptions: `reindexTasks`, and `calendarSync.ts`, the only writer of `calendar_events`/`calendar_sync` — an external cache of Google data, not user content. Store only the fields already in `calendar_events` (no descriptions, no attendees).
+1. **All writes go through `applyOps`** (`server/src/ops.ts`). Never INSERT/UPDATE tables from anywhere else (`chatOps.ts`/`pinFolderOps.ts` run inside `applyOp`; `chatDispatch.ts`, `agent.ts`/`agentWrites.ts` and `seed.ts` call `applyOps` — not exceptions). Two documented exceptions: `reindexTasks`, and `calendarSync.ts`, the only writer of `calendar_events`/`calendar_sync` — an external cache of Google data, not user content. Store only the fields already in `calendar_events` (no descriptions, no attendees).
 2. **`refs` and `tasks` are derived state**, recomputed from block text on every create/update and rebuilt at startup by `reindexTasks`. Never written from `queries.ts`, never hand-edited. Block text is the source of truth.
 3. **Wikilink syntax lives only in `shared/src/wikilinks.ts`**; task-marker syntax only in `shared/src/tasks.ts` (a block is a task iff its text starts with `TODO `/`DONE `). Referenced pages are auto-created (`ensurePage`).
 4. **`shared/` stays pure** — importing Node or server modules there breaks the client.
-5. **Routes contain no logic**: parse/validate → call one function from `ops.ts`/`queries.ts` → serialize.
+5. **Routes contain no logic**: parse/validate → call one server-module function → serialize (and broadcast the ops it returns).
 6. **Server functions take `store: Store` as the first argument**; tests use `createStore(':memory:')`.
 7. **Schema changes happen in `schema.ts` only**, then `npm run db:generate -w server`. Never hand-write DDL; migrations run automatically at startup.
 8. **No N+1 queries**: when a query touches a set of pages/blocks, batch with `inArray` (see `groupByPage`), don't loop single-row queries.
@@ -57,7 +61,7 @@ Flow: client applies ops optimistically (`client/src/actions.ts` → `dispatch`)
 ## Recipe: add a new write operation
 
 1. Add a variant to `opSchema` in `shared/src/ops.ts` — the `Op` type updates by inference.
-2. The compiler now errors at every site that must handle it (exhaustive `op satisfies never` switches): implement it in `applyOp` (`server/src/ops.ts`) and `applyOpToBlocks` (`client/src/store.ts`).
+2. The compiler now errors at every site that must handle it (exhaustive `op satisfies never` switches): implement it in `applyOp` (`server/src/ops.ts`) or the group handler it delegates to (`applyPageOp`, `applyPinFolderOp` in `pinFolderOps.ts`, chat ops in `chatOps.ts`), and in the client reducers (`applyOpToBlocks` and its siblings in `client/src/store.ts`).
 3. If the op writes block text, keep `updateRefs` + `updateTaskIndex` in the loop.
 4. Emit it from a client action (`client/src/actions.ts`) via `dispatch` — persistence, validation, and broadcast come for free.
 5. Test in `server/src/ops.test.ts` through `applyOps` + a query function.
@@ -65,10 +69,12 @@ Flow: client applies ops optimistically (`client/src/actions.ts` → `dispatch`)
 ## Recipe: add a new read view
 
 1. Payload type in `shared/src/types.ts`.
-2. Query function in `server/src/queries.ts` returning it (batched queries, invariant 8).
-3. Route in `server/src/index.ts` (thin, invariant 5).
+2. Query function in `server/src/queries.ts` (chat views: `chatQueries.ts`) returning it (batched queries, invariant 8).
+3. Route in `server/src/app.ts` (thin, invariant 5).
 4. Client fetch in `client/src/lib/api.ts`.
-5. Test in `server/src/ops.test.ts`: write ops, assert on the query result.
+5. Test in `server/src/ops.test.ts` (chats: `chats.test.ts`): write ops, assert on the query result.
+
+Agent API views instead: zod shape in `agentSchemas.ts`, function in `agent.ts`, `createRoute` in `agentApi.ts`, test in `agent.test.ts`.
 
 ## Conventions
 
