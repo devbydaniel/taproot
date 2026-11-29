@@ -24,7 +24,10 @@
   },
   "overrides": {
     "lodash-es": "^4.18.1",
-    "nanoid": "^5.0.9"
+    "nanoid": "^5.0.9",
+    "@excalidraw/excalidraw": {
+      "@radix-ui/react-tabs": "^1.1.21"
+    }
   },
   "lint-staged": {
     "*.{ts,tsx}": [
