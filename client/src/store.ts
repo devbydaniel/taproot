@@ -33,6 +33,11 @@ interface OutlineState {
   chatMessages: Record<string, ChatMessage[]>;
   /** temporary tool status per chat block id, from ChatBroadcast; never stored */
   chatActivity: Record<string, string>;
+  /**
+   * the latest reply read per chat block id, from mark_chat_seen ops (local
+   * and remote) — clears "needs attention" before the chats list refetches
+   */
+  chatSeen: Record<string, string>;
   focused: FocusTarget | null;
   /** drawing block whose fullscreen editor is open, if any */
   openDrawingId: string | null;
@@ -155,16 +160,26 @@ type BlocklessOp =
   | PinFolderOp
   | Extract<
       Op,
-      { type: 'create_page' | 'set_page_pinned' | 'add_chat_message' }
+      {
+        type:
+          | 'create_page'
+          | 'set_page_pinned'
+          | 'add_chat_message'
+          | 'mark_chat_seen';
+      }
     >;
 
-/** ops that leave the blocks alone; chat messages: applyOpToChatMessages */
+/**
+ * ops that leave the blocks alone; chat messages: applyOpToChatMessages,
+ * read marks: applyOps
+ */
 function isBlocklessOp(op: Op): op is BlocklessOp {
   return (
     isPinFolderOp(op) ||
     op.type === 'create_page' ||
     op.type === 'set_page_pinned' ||
-    op.type === 'add_chat_message'
+    op.type === 'add_chat_message' ||
+    op.type === 'mark_chat_seen'
   );
 }
 
@@ -382,6 +397,7 @@ export const useStore = create<OutlineState>((set) => ({
   blocks: {},
   chatMessages: {},
   chatActivity: {},
+  chatSeen: {},
   focused: null,
   openDrawingId: null,
   openDocId: null,
@@ -423,6 +439,7 @@ export const useStore = create<OutlineState>((set) => ({
     set((state) => {
       let blocks = state.blocks;
       let chatMessages = state.chatMessages;
+      let chatSeen = state.chatSeen;
       let pages = state.pages;
       let pinFolders = state.pinFolders;
       for (const op of ops) {
@@ -435,6 +452,8 @@ export const useStore = create<OutlineState>((set) => ({
           continue;
         }
         chatMessages = applyOpToChatMessages(chatMessages, blocks, op);
+        if (op.type === 'mark_chat_seen')
+          chatSeen = { ...chatSeen, [op.blockId]: op.messageId };
         blocks = applyOpToBlocks(blocks, op);
         pages = applyOpToPages(pages, op);
         if (isPinFolderOp(op)) {
@@ -453,7 +472,7 @@ export const useStore = create<OutlineState>((set) => ({
             origin: focused.origin,
           };
       }
-      return { blocks, chatMessages, pages, pinFolders, focused };
+      return { blocks, chatMessages, chatSeen, pages, pinFolders, focused };
     }),
   bumpRemoteEpoch: () =>
     set((state) => ({ remoteEpoch: state.remoteEpoch + 1 })),

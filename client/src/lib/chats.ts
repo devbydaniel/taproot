@@ -1,5 +1,8 @@
 import {
+  chatStatus,
+  lastChatReply,
   todayTitle,
+  type Block,
   type ChatConfigStatus,
   type ChatListItem,
 } from '@taproot/shared';
@@ -11,7 +14,9 @@ import {
   useSyncExternalStore,
 } from 'react';
 import { useLocation } from 'wouter';
-import { appendChat } from '@/actions';
+import { useShallow } from 'zustand/react/shallow';
+import { appendChat, markChatSeen } from '@/actions';
+import { useDocumentVisible } from '@/hooks/use-document-visible';
 import { useMediaQuery } from '@/hooks/use-media-query';
 import { api } from '@/lib/api';
 import { installPageSnapshot } from '@/lib/offline/sync';
@@ -184,4 +189,72 @@ export function useChatMessageCount(blockId: string): number | null {
     list?.find((chat) => chat.block.id === blockId)?.messageCount ??
     null
   );
+}
+
+/**
+ * What a chat wants from the user: 'working' while the assistant runs,
+ * 'attention' when a reply (assistant or error message) came in that they
+ * haven't read yet, otherwise 'idle'. Working wins over attention.
+ */
+export type ChatState = 'working' | 'attention' | 'idle';
+
+/**
+ * A listed chat's state. The store's copy of the block (when it holds one)
+ * has the fresher status, and a local or remote mark_chat_seen clears the
+ * attention before the list refetches.
+ */
+function chatStateOf(
+  item: ChatListItem,
+  live: Block | undefined,
+  seenReplyId: string | undefined,
+): ChatState {
+  const working = live
+    ? chatStatus(live.data) === 'working'
+    : item.status === 'working';
+  if (working) return 'working';
+  if (item.attention && item.lastReplyId !== seenReplyId) return 'attention';
+  return 'idle';
+}
+
+/** One listed chat's state (see ChatState). */
+export function useChatState(item: ChatListItem): ChatState {
+  return useStore((s) =>
+    chatStateOf(item, s.blocks[item.block.id], s.chatSeen[item.block.id]),
+  );
+}
+
+/** The state of each chat in `items`, in the same order. */
+export function useChatStates(items: readonly ChatListItem[]): ChatState[] {
+  return useStore(
+    useShallow((s) =>
+      items.map((item) =>
+        chatStateOf(item, s.blocks[item.block.id], s.chatSeen[item.block.id]),
+      ),
+    ),
+  );
+}
+
+/**
+ * Mark a chat read while its conversation is on screen: once its messages
+ * are loaded and the tab is visible, and again for every new reply. Sends
+ * nothing when the chats list already shows that reply as read, so opening
+ * a chat that needs no attention costs no op.
+ */
+export function useMarkChatSeen(blockId: string) {
+  const visible = useDocumentVisible();
+  const lastReplyId = useStore((s) => {
+    const messages = s.chatMessages[blockId];
+    return messages ? (lastChatReply(messages)?.id ?? null) : null;
+  });
+  const seenLocally = useStore((s) => s.chatSeen[blockId]);
+  const list = useChatList();
+  const item = list?.find((chat) => chat.block.id === blockId);
+  const listed = list !== null;
+  const readPerList =
+    item !== undefined && !item.attention && item.lastReplyId === lastReplyId;
+  useEffect(() => {
+    if (!visible || !listed || lastReplyId === null) return;
+    if (seenLocally === lastReplyId || readPerList) return;
+    markChatSeen(blockId, lastReplyId);
+  }, [blockId, lastReplyId, listed, readPerList, seenLocally, visible]);
 }

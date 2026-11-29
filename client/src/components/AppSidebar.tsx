@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import { useEffect } from 'react';
 import { Link, useLocation } from 'wouter';
+import { ActiveChatsSection } from '@/components/ActiveChatsSection';
 import { PinnedSection } from '@/components/PinnedSection';
 import {
   Sidebar,
@@ -97,6 +98,7 @@ export function AppSidebar() {
             ))}
           </SidebarMenu>
         </SidebarGroup>
+        <ActiveChatsSection location={location} />
         <PinnedSection location={location} />
       </SidebarContent>
       <SidebarFooter>

@@ -7,9 +7,11 @@ import { BlockEditor } from '@/components/BlockEditor';
 import { RefBreadcrumb } from '@/components/Breadcrumb';
 import { chatTitle } from '@/components/chat/ChatBlock';
 import { ChatConversation } from '@/components/chat/ChatConversation';
+import { ChatSwitcher } from '@/components/chat/ChatSwitcher';
 import { PageShell, type PageSurface } from '@/components/layout/PageShell';
 import { Button } from '@/components/ui/button';
 import { api } from '@/lib/api';
+import { useMarkChatSeen } from '@/lib/chats';
 import { installChatMessages, installMergedBlocks } from '@/lib/offline/sync';
 import type { OutlineCtx } from '@/lib/outline';
 import { useStore } from '@/store';
@@ -100,6 +102,8 @@ export function ChatView({
   const remoteEpoch = useStore((s) => s.remoteEpoch);
   const online = useStore((s) => s.connectivity === 'online');
   const liveBlock = useStore((s) => s.blocks[id]);
+  // on screen means read: clears "needs attention", also for new replies
+  useMarkChatSeen(id);
 
   // the block and where it sits; refetched like ZoomView, so a move or a
   // rename elsewhere shows up
@@ -180,12 +184,15 @@ export function ChatView({
     <PageShell
       crumbs={[{ label: 'Chats', href: '/chats' }, { label: chatTitle(block) }]}
       actions={
-        <Button variant="ghost" size="xs" asChild>
-          <Link href={`/b/${id}`} title="Show this chat in the outline">
-            <ListTree />
-            <span className="hidden sm:inline">In outline</span>
-          </Link>
-        </Button>
+        <>
+          <ChatSwitcher currentId={id} surface={surface} />
+          <Button variant="ghost" size="xs" asChild>
+            <Link href={`/b/${id}`} title="Show this chat in the outline">
+              <ListTree />
+              <span className="hidden sm:inline">In outline</span>
+            </Link>
+          </Button>
+        </>
       }
       surface={surface}
       onClose={onClose}

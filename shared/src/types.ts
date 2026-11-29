@@ -97,6 +97,10 @@ export interface ChatListItem {
   lastActivityAt: number;
   messageCount: number;
   status: ChatStatus;
+  /** the latest reply (assistant or error message, see isChatReply); null without one */
+  lastReplyId: string | null;
+  /** the latest reply came after the user last read the chat (mark_chat_seen, or sending a message) */
+  attention: boolean;
 }
 
 export interface ChatListPayload {

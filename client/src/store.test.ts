@@ -33,7 +33,7 @@ const loaded: ChatMessage = {
 };
 
 beforeEach(() => {
-  useStore.setState({ blocks: {}, chatMessages: {} });
+  useStore.setState({ blocks: {}, chatMessages: {}, chatSeen: {} });
   useStore
     .getState()
     .mergeBlocks([
@@ -91,5 +91,18 @@ describe('chat activity', () => {
     setChatActivity('c2', 'bash `pwd`');
     setChatActivity('c2', null);
     expect(useStore.getState().chatActivity).toEqual({ c1: 'read `a.md`' });
+  });
+});
+
+describe('chat read marks', () => {
+  it('keeps the latest reply read per chat, leaving the blocks alone', () => {
+    const before = useStore.getState().blocks;
+    useStore.getState().applyOps([
+      { type: 'mark_chat_seen', blockId: 'c1', messageId: 'm0' },
+      { type: 'mark_chat_seen', blockId: 'c2', messageId: 'a1' },
+      { type: 'mark_chat_seen', blockId: 'c2', messageId: 'a2' },
+    ]);
+    expect(useStore.getState().chatSeen).toEqual({ c1: 'm0', c2: 'a2' });
+    expect(useStore.getState().blocks).toBe(before);
   });
 });

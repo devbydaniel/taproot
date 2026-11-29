@@ -1,5 +1,5 @@
 import { CHAT_MESSAGE_MAX } from './ops.js';
-import type { BlockKind, ChatMessage, ChatStatus } from './types.js';
+import type { BlockKind, ChatMessage, ChatRole, ChatStatus } from './types.js';
 
 /**
  * Kinds whose block text is content — indexed for refs/tasks and rewritten by
@@ -24,6 +24,31 @@ export function chatStatus(data: string | null): ChatStatus {
 /** The `data` payload that stores a chat status (written with update_data). */
 export function chatStatusData(status: ChatStatus): string {
   return JSON.stringify({ status });
+}
+
+/** the roles that want the user's eyes: what the assistant said, or that it broke */
+export const CHAT_REPLY_ROLES = [
+  'assistant',
+  'error',
+] as const satisfies readonly ChatRole[];
+
+/**
+ * Whether a message is a reply — the kind that makes a chat need attention
+ * until the user has read it. A stopped notice is the user's own doing.
+ */
+export function isChatReply(message: Pick<ChatMessage, 'role'>): boolean {
+  return (CHAT_REPLY_ROLES as readonly ChatRole[]).includes(message.role);
+}
+
+/** A chat's latest reply; `messages` oldest first, as they're listed. */
+export function lastChatReply<T extends Pick<ChatMessage, 'role'>>(
+  messages: readonly T[],
+): T | undefined {
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const message = messages[i];
+    if (message && isChatReply(message)) return message;
+  }
+  return undefined;
 }
 
 const NOT_DELIVERED_PREFIX = 'Not delivered to the assistant: ';

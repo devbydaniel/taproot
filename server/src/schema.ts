@@ -108,6 +108,16 @@ export const chatMessages = sqliteTable(
   (table) => [index('idx_chat_messages_block').on(table.blockId)],
 );
 
+// how far the user has read each chat: the created_at of the latest reply
+// they saw. Written only by chatOps.ts (mark_chat_seen, and user messages,
+// since sending means reading). A chat without a row has nothing unread.
+export const chatReads = sqliteTable('chat_reads', {
+  blockId: text('block_id')
+    .primaryKey()
+    .references(() => blocks.id, { onDelete: 'cascade' }),
+  seenAt: integer('seen_at').notNull(),
+});
+
 // read-only cache of the Google calendar. Written only by calendarSync.ts —
 // an external mirror, not user content, so it bypasses applyOps (CLAUDE.md
 // invariant 1). Stores exactly these fields: no descriptions, no attendees.

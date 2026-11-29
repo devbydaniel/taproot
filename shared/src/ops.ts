@@ -105,6 +105,14 @@ export const opSchema = z.discriminatedUnion('type', [
       },
     ),
   z.object({
+    // the user has read a chat up to this reply (an assistant or error
+    // message), which clears its "needs attention". Only ever moves forward,
+    // so a replay or a late offline op can't mark newer replies unread.
+    type: z.literal('mark_chat_seen'),
+    blockId: id,
+    messageId: id,
+  }),
+  z.object({
     type: z.literal('set_page_pinned'),
     id,
     // fractional index among its pinned siblings; null = unpin

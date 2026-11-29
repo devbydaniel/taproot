@@ -1,13 +1,13 @@
-import { chatStatus, type ChatListItem } from '@taproot/shared';
+import type { ChatListItem } from '@taproot/shared';
 import { LoaderCircle, MessagesSquare, Plus } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'wouter';
 import { chatTitle } from '@/components/chat/ChatBlock';
-import { ChatWorkingIndicator } from '@/components/chat/ChatWorkingIndicator';
+import { ChatStateIndicator } from '@/components/chat/ChatStateIndicator';
 import { PageShell } from '@/components/layout/PageShell';
 import { Button } from '@/components/ui/button';
 import { groupChatsByActivity, relativeTime } from '@/lib/chatGroups';
-import { chatHref, useChatList, useNewChat } from '@/lib/chats';
+import { chatHref, useChatList, useChatState, useNewChat } from '@/lib/chats';
 import { useStore } from '@/store';
 
 /** the current time, re-read every minute so relative times and groups age */
@@ -42,17 +42,14 @@ function NewChatButton() {
 }
 
 /**
- * One chat: title, the page it lives on, how long ago it was active and the
- * working indicator. Title and status come from the store's copy of the
- * block when it holds one, so a rename or a status change here shows before
- * the next list refetch.
+ * One chat: title, the page it lives on, how long ago it was active and its
+ * state (running, new reply). Title and state come from the store's copy of
+ * the block when it holds one, so a rename or a status change here shows
+ * before the next list refetch.
  */
 function ChatRow({ item, now }: { item: ChatListItem; now: number }) {
-  const live = useStore((s) => s.blocks[item.block.id]);
-  const block = live ?? item.block;
-  const working = live
-    ? chatStatus(live.data) === 'working'
-    : item.status === 'working';
+  const block = useStore((s) => s.blocks[item.block.id]) ?? item.block;
+  const state = useChatState(item);
   return (
     <li>
       <Link
@@ -74,7 +71,7 @@ function ChatRow({ item, now }: { item: ChatListItem; now: number }) {
             {item.page.title}
           </span>
         </span>
-        {working && <ChatWorkingIndicator />}
+        <ChatStateIndicator state={state} />
         <time
           dateTime={new Date(item.lastActivityAt).toISOString()}
           title={new Date(item.lastActivityAt).toLocaleString()}

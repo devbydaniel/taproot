@@ -15,6 +15,7 @@ import { nanoid } from 'nanoid';
 import type { Store } from './db.js';
 import {
   applyAddChatMessage,
+  applyMarkChatSeen,
   notifyUserMessages,
   type NewUserMessage,
 } from './chatOps.js';
@@ -465,6 +466,10 @@ function applyOp(store: Store, op: Op, newUserMessages: NewUserMessage[]) {
     }
     case 'add_chat_message': {
       applyAddChatMessage(store, op, now, newUserMessages);
+      break;
+    }
+    case 'mark_chat_seen': {
+      applyMarkChatSeen(store, op);
       break;
     }
     default: {

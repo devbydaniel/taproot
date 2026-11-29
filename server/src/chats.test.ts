@@ -9,7 +9,11 @@ import {
 import { createApi } from './app.js';
 import { createStore, type Store } from './db.js';
 import { applyOps, ensurePage, reindexTasks } from './ops.js';
-import { getChatMessages, listChats } from './chatQueries.js';
+import {
+  getChatMessages,
+  getChatTranscript,
+  listChats,
+} from './chatQueries.js';
 import { getTaskGroups, linkedRefGroups, listPages } from './queries.js';
 
 let store: Store;
@@ -42,6 +46,9 @@ const userMessage = (id: string, blockId: string, text = 'hello'): Op => ({
   role: 'user',
   text,
 });
+
+const getChatTranscriptOf = (blockId: string) =>
+  getChatTranscript(store, blockId);
 
 const messagesOf = (blockId: string) =>
   getChatMessages(store, blockId)?.messages ?? [];
@@ -226,6 +233,102 @@ describe('listChats', () => {
     expect(listChats(store).chats).toHaveLength(6);
     expect(one).toBeGreaterThan(0);
     expect(countQueries()).toBe(one);
+  });
+});
+
+describe('chat attention', () => {
+  const reply = (
+    id: string,
+    blockId: string,
+    role: 'assistant' | 'error' | 'stopped' = 'assistant',
+  ): Op => ({ type: 'add_chat_message', id, blockId, role, text: 'reply' });
+  const seen = (blockId: string, messageId: string): Op => ({
+    type: 'mark_chat_seen',
+    blockId,
+    messageId,
+  });
+  const stateOf = (id: string) => {
+    const chat = listChats(store).chats.find((item) => item.block.id === id);
+    return chat && { attention: chat.attention, lastReplyId: chat.lastReplyId };
+  };
+
+  /** apply each batch a millisecond after the previous one */
+  function atTicks(...batches: Op[][]) {
+    vi.useFakeTimers();
+    try {
+      batches.forEach((ops, i) => {
+        vi.setSystemTime(1_000 + i);
+        applyOps(store, ops);
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  }
+
+  it('a reply after the last user message needs attention until seen', () => {
+    createChat('c1');
+    atTicks([userMessage('u1', 'c1')], [reply('a1', 'c1')]);
+    expect(stateOf('c1')).toEqual({ attention: true, lastReplyId: 'a1' });
+
+    applyOps(store, [seen('c1', 'a1')]);
+    expect(stateOf('c1')).toEqual({ attention: false, lastReplyId: 'a1' });
+    expect(getChatTranscriptOf('c1')).toMatchObject({
+      attention: false,
+      lastReplyId: 'a1',
+    });
+  });
+
+  it('error notices need attention, stopped notices do not', () => {
+    createChat('c1');
+    createChat('c2', '', 'Other');
+    atTicks(
+      [userMessage('u1', 'c1'), userMessage('u2', 'c2')],
+      [reply('e1', 'c1', 'error'), reply('s2', 'c2', 'stopped')],
+    );
+    expect(stateOf('c1')).toEqual({ attention: true, lastReplyId: 'e1' });
+    expect(stateOf('c2')).toEqual({ attention: false, lastReplyId: null });
+  });
+
+  it('sending a message reads the chat', () => {
+    createChat('c1');
+    atTicks(
+      [userMessage('u1', 'c1')],
+      [reply('a1', 'c1')],
+      [userMessage('u2', 'c1')],
+    );
+    expect(stateOf('c1')?.attention).toBe(false);
+  });
+
+  it('a seen mark never moves back, and ignores non-replies', () => {
+    createChat('c1');
+    createChat('c2', '', 'Other');
+    atTicks(
+      [userMessage('u1', 'c1'), userMessage('u2', 'c2')],
+      [reply('a1', 'c1'), reply('b1', 'c2')],
+      [reply('a2', 'c1')],
+    );
+    applyOps(store, [seen('c1', 'a2'), seen('c1', 'a1')]);
+    expect(stateOf('c1')?.attention).toBe(false);
+
+    // a user message, another chat's reply, an unknown id: no effect
+    applyOps(store, [seen('c2', 'u2'), seen('c2', 'a2'), seen('c2', 'nope')]);
+    expect(stateOf('c2')?.attention).toBe(true);
+  });
+
+  it('a chat without a read mark (from before them) needs no attention', () => {
+    createChat('c1');
+    atTicks([userMessage('u1', 'c1')], [reply('a1', 'c1')]);
+    store.sqlite.prepare('DELETE FROM chat_reads').run();
+    expect(stateOf('c1')).toEqual({ attention: false, lastReplyId: 'a1' });
+  });
+
+  it('drops the read mark with the chat', () => {
+    createChat('c1');
+    applyOps(store, [userMessage('u1', 'c1')]);
+    applyOps(store, [{ type: 'delete_block', id: 'c1' }]);
+    expect(
+      store.sqlite.prepare('SELECT count(*) AS n FROM chat_reads').get(),
+    ).toEqual({ n: 0 });
   });
 });
 

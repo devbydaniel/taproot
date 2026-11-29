@@ -530,6 +530,14 @@ export function sendChatMessage(blockId: string, text: string): boolean {
   return true;
 }
 
+/**
+ * The user has read a chat up to this reply, which clears its "needs
+ * attention" everywhere. Touches no block text, so no flushText().
+ */
+export function markChatSeen(blockId: string, messageId: string) {
+  dispatch([{ type: 'mark_chat_seen', blockId, messageId }]);
+}
+
 /** Arrow navigation across blocks. dir -1 = previous, 1 = next in visible order. */
 export function focusNeighbor(
   blockId: string,

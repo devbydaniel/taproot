@@ -1,7 +1,7 @@
-import type { Op } from '@taproot/shared';
-import { eq } from 'drizzle-orm';
+import { CHAT_REPLY_ROLES, type Op } from '@taproot/shared';
+import { and, eq, inArray, sql } from 'drizzle-orm';
 import type { Store } from './db.js';
-import { blocks, chatMessages } from './schema.js';
+import { blocks, chatMessages, chatReads } from './schema.js';
 
 // Write side of chats, run only from applyOp (ops.ts) inside the applyOps
 // transaction (invariant 1). Read side: chatQueries.ts.
@@ -69,5 +69,42 @@ export function applyAddChatMessage(
     .run();
   if (changes > 0 && op.role === 'user') {
     newUserMessages.push({ id: op.id, blockId: op.blockId, text: op.text });
+    // writing in a chat means having read it
+    markRead(store, op.blockId, now);
   }
+}
+
+/**
+ * Mark a chat read up to one of its replies. Ignored when the message is
+ * missing, belongs to another chat or isn't a reply (an op from a stale
+ * client); otherwise the read mark only ever moves forward.
+ */
+export function applyMarkChatSeen(
+  store: Store,
+  op: Extract<Op, { type: 'mark_chat_seen' }>,
+) {
+  const reply = store.db
+    .select({ createdAt: chatMessages.createdAt })
+    .from(chatMessages)
+    .where(
+      and(
+        eq(chatMessages.id, op.messageId),
+        eq(chatMessages.blockId, op.blockId),
+        inArray(chatMessages.role, CHAT_REPLY_ROLES),
+      ),
+    )
+    .get();
+  if (reply) markRead(store, op.blockId, reply.createdAt);
+}
+
+/** Move a chat's read mark forward to `seenAt` (never back). */
+function markRead(store: Store, blockId: string, seenAt: number) {
+  store.db
+    .insert(chatReads)
+    .values({ blockId, seenAt })
+    .onConflictDoUpdate({
+      target: chatReads.blockId,
+      set: { seenAt: sql`max(${chatReads.seenAt}, excluded.seen_at)` },
+    })
+    .run();
 }

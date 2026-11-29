@@ -50,6 +50,13 @@
       "when": 1795946891919,
       "tag": "0006_colossal_jack_flag",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "6",
+      "when": 1795955084901,
+      "tag": "0007_regular_black_crow",
+      "breakpoints": true
     }
   ]
 }

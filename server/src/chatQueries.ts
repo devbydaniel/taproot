@@ -1,5 +1,7 @@
 import {
+  CHAT_REPLY_ROLES,
   chatStatus,
+  lastChatReply,
   type Block,
   type ChatListItem,
   type ChatListPayload,
@@ -8,10 +10,10 @@ import {
   type ChatStatus,
   type Page,
 } from '@taproot/shared';
-import { and, asc, eq, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, sql } from 'drizzle-orm';
 import type { Store } from './db.js';
 import { ancestorChain } from './queries.js';
-import { blocks, chatMessages, pages } from './schema.js';
+import { blocks, chatMessages, chatReads, pages } from './schema.js';
 
 // Read side of chats, returning payload types from shared/ like queries.ts.
 // Write side: chatOps.ts.
@@ -96,14 +98,34 @@ export function getChatTranscript(
   const chat = chatInContext(store, blockId);
   if (!chat) return null;
   const messages = messagesOf(store, blockId);
+  const read = store.db
+    .select({ seenAt: chatReads.seenAt })
+    .from(chatReads)
+    .where(eq(chatReads.blockId, blockId))
+    .get();
+  const lastReply = lastChatReply(messages);
   return {
     ...chat,
     // the latest message is the last one: messages come oldest first
     lastActivityAt: messages.at(-1)?.createdAt ?? chat.block.createdAt,
     messageCount: messages.length,
     status: chatStatus(chat.block.data),
+    lastReplyId: lastReply?.id ?? null,
+    attention: needsAttention(lastReply?.createdAt, read?.seenAt),
     messages,
   };
+}
+
+/**
+ * Whether a chat's latest reply came after the user last read it. A chat
+ * that was never read has nothing unread: every chat gets read on its first
+ * user message, so only chats from before read marks existed lack one.
+ */
+function needsAttention(
+  lastReplyAt: number | null | undefined,
+  seenAt: number | null | undefined,
+): boolean {
+  return lastReplyAt != null && seenAt != null && lastReplyAt > seenAt;
 }
 
 /** A chat block with its page and ancestor texts; two queries. */
@@ -150,9 +172,10 @@ export function firstUserMessageId(
 }
 
 /**
- * Every chat block with its page, message count and last activity (latest
- * message, otherwise the block's creation time), latest activity first. One
- * query however many chats there are (invariant 8).
+ * Every chat block with its page, message count, last activity (latest
+ * message, otherwise the block's creation time) and whether it needs
+ * attention, latest activity first. One query however many chats there are
+ * (invariant 8).
  */
 export function listChats(store: Store): ChatListPayload {
   const stats = store.db
@@ -165,25 +188,46 @@ export function listChats(store: Store): ChatListPayload {
     .from(chatMessages)
     .groupBy(chatMessages.blockId)
     .as('stats');
+  const replies = store.db
+    .select({
+      blockId: chatMessages.blockId,
+      // a bare column next to max() comes from the row holding the max
+      // (SQLite), so this is the latest reply's id
+      id: sql<string | null>`${chatMessages.id}`.as('reply_id'),
+      at: sql<number | null>`max(${chatMessages.createdAt})`.as('reply_at'),
+    })
+    .from(chatMessages)
+    .where(inArray(chatMessages.role, CHAT_REPLY_ROLES))
+    .groupBy(chatMessages.blockId)
+    .as('replies');
   const rows = store.db
     .select({
       block: blocks,
       page: pages,
       count: stats.count,
       lastAt: stats.lastAt,
+      replyId: replies.id,
+      replyAt: replies.at,
+      seenAt: chatReads.seenAt,
     })
     .from(blocks)
     .innerJoin(pages, eq(blocks.pageId, pages.id))
     .leftJoin(stats, eq(stats.blockId, blocks.id))
+    .leftJoin(replies, eq(replies.blockId, blocks.id))
+    .leftJoin(chatReads, eq(chatReads.blockId, blocks.id))
     .where(eq(blocks.kind, 'chat'))
     .all();
-  const chats = rows.map(({ block, page, count, lastAt }) => ({
-    block,
-    page,
-    lastActivityAt: lastAt ?? block.createdAt,
-    messageCount: count ?? 0,
-    status: chatStatus(block.data),
-  }));
+  const chats = rows.map(
+    ({ block, page, count, lastAt, replyId, replyAt, seenAt }) => ({
+      block,
+      page,
+      lastActivityAt: lastAt ?? block.createdAt,
+      messageCount: count ?? 0,
+      status: chatStatus(block.data),
+      lastReplyId: replyId,
+      attention: needsAttention(replyAt, seenAt),
+    }),
+  );
   // newest first; id keeps equal timestamps in a stable order
   chats.sort(
     (a, b) =>
