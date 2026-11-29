@@ -22,8 +22,8 @@ function disabledHint(
 
 /**
  * The message box under a conversation: Enter sends, Shift+Enter adds a
- * line. It stays usable while the assistant works (the server steers a new
- * message into the running run), with Stop next to Send.
+ * line. It stays usable while the assistant works (Enter steers a new
+ * message into the running run), with Stop in place of Send.
  */
 export function ChatComposer({
   blockId,
@@ -93,9 +93,8 @@ export function ChatComposer({
           }}
           className="max-h-60 min-h-9 resize-none border-0 bg-transparent px-1.5 py-1.5 shadow-none focus-visible:ring-0 dark:bg-transparent"
         />
-        {working && (
+        {working ? (
           <Button
-            variant="outline"
             size="icon-sm"
             title="Stop the assistant"
             aria-label="Stop"
@@ -104,16 +103,17 @@ export function ChatComposer({
           >
             <Square className="fill-current" />
           </Button>
+        ) : (
+          <Button
+            size="icon-sm"
+            title="Send (Enter)"
+            aria-label="Send"
+            disabled={!canSend}
+            onClick={send}
+          >
+            <ArrowUp />
+          </Button>
         )}
-        <Button
-          size="icon-sm"
-          title="Send (Enter)"
-          aria-label="Send"
-          disabled={!canSend}
-          onClick={send}
-        >
-          <ArrowUp />
-        </Button>
       </div>
       <div className="flex items-start justify-between gap-3 px-1 text-xs text-muted-foreground">
         <span>
