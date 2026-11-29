@@ -2,7 +2,7 @@ import {
   IndentDecrease,
   IndentIncrease,
   Link,
-  SquareCheck,
+  MessagesSquare,
 } from 'lucide-react';
 import { Button } from './ui/button';
 
@@ -13,6 +13,7 @@ interface Props {
   onOutdent: () => void;
   onAddTodo: () => void;
   onInsertPageRef: () => void;
+  onStartChat: () => void;
 }
 
 /** Mobile-only actions in document flow, directly below the active block. */
@@ -23,6 +24,7 @@ export function MobileBlockToolbar({
   onOutdent,
   onAddTodo,
   onInsertPageRef,
+  onStartChat,
 }: Props) {
   const preserveEditorFocus = (event: React.PointerEvent) => {
     event.preventDefault();
@@ -64,14 +66,13 @@ export function MobileBlockToolbar({
       <Button
         type="button"
         variant="ghost"
-        size="icon"
-        className="size-11"
+        className="h-11 px-3 text-xs font-semibold tracking-wide"
         aria-label="Mark block as TODO"
         title="Mark block as TODO"
         onPointerDown={preserveEditorFocus}
         onClick={onAddTodo}
       >
-        <SquareCheck />
+        TODO
       </Button>
       <Button
         type="button"
@@ -84,6 +85,18 @@ export function MobileBlockToolbar({
         onClick={onInsertPageRef}
       >
         <Link />
+      </Button>
+      <Button
+        type="button"
+        variant="ghost"
+        size="icon"
+        className="size-11"
+        aria-label="Start a chat"
+        title="Start a chat"
+        onPointerDown={preserveEditorFocus}
+        onClick={onStartChat}
+      >
+        <MessagesSquare />
       </Button>
     </div>
   );

@@ -210,6 +210,14 @@ export function BlockEditor({
     startCompletion(view);
   };
 
+  // as /chat: the block becomes the chat, its text the chat's title
+  const startChat = () => {
+    const view = viewRef.current;
+    if (!view) return;
+    actions.convertToChat(blockId, view.state.doc.toString().trim());
+    openChat(blockId, { focusComposer: true });
+  };
+
   const addTodo = () => {
     const view = viewRef.current;
     if (!view) return;
@@ -509,6 +517,7 @@ export function BlockEditor({
           onOutdent={outdent}
           onAddTodo={addTodo}
           onInsertPageRef={insertPageRef}
+          onStartChat={startChat}
         />
       )}
     </>
