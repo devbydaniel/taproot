@@ -7,8 +7,8 @@ import { useStore } from '@/store';
 
 /**
  * The task blocks the calendar shows: every open task (dated or not, for the
- * sidebar too) plus the completed tasks dated in the visible range, which
- * stay on the calendar struck through. Membership comes from the fetches,
+ * sidebar too) plus the closed (DONE/DROP) tasks dated in the visible range,
+ * which stay on the calendar muted. Membership comes from the fetches,
  * refetched when the range changes or remote ops arrive, plus locally spawned
  * recurrences; the blocks themselves are the live store copies, so ticking,
  * unticking and moving show immediately. Reads go through the offline cache;

@@ -551,6 +551,49 @@ describe('task index', () => {
     expect(getTaskGroups(store)[0]?.rootIds).toEqual(['t1']);
   });
 
+  it('lists NEXT and MAYB as open, DROP as closed', () => {
+    const home = setupPage('Home');
+    applyOps(store, [
+      block('t1', home.id, 'NEXT call'),
+      block('t2', home.id, 'MAYB learn Go'),
+      block('t3', home.id, 'DROP old idea'),
+    ]);
+    expect(getTaskGroups(store)[0]?.rootIds.sort()).toEqual(['t1', 't2']);
+    expect(
+      getTaskList(store)
+        .tasks.map((item) => [item.block.id, item.state])
+        .sort(),
+    ).toEqual([
+      ['t1', 'NEXT'],
+      ['t2', 'MAYB'],
+    ]);
+  });
+
+  it('stamps completedAt on DROP and keeps it across DONE ↔ DROP', () => {
+    const home = setupPage('Home');
+    const completedAt = () =>
+      (
+        store.sqlite
+          .prepare(
+            'SELECT completed_at AS completedAt FROM tasks WHERE block_id = ?',
+          )
+          .get('t1') as { completedAt: number | null }
+      ).completedAt;
+    applyOps(store, [block('t1', home.id, 'NEXT x')]);
+    expect(completedAt()).toBeNull();
+    applyOps(store, [{ type: 'update_text', id: 't1', text: 'DROP x' }]);
+    expect(completedAt()).toEqual(expect.any(Number));
+    store.sqlite
+      .prepare('UPDATE tasks SET completed_at = ? WHERE block_id = ?')
+      .run(123, 't1');
+    applyOps(store, [{ type: 'update_text', id: 't1', text: 'DONE x' }]);
+    expect(completedAt()).toBe(123);
+    reindexTasks(store);
+    expect(completedAt()).toBe(123);
+    applyOps(store, [{ type: 'update_text', id: 't1', text: 'MAYB x' }]);
+    expect(completedAt()).toBeNull();
+  });
+
   it('removes the index entry when the marker is removed or the block deleted', () => {
     const home = setupPage('Home');
     applyOps(store, [
@@ -743,11 +786,13 @@ describe('getDoneTasks', () => {
       block('next', home.id, 'DONE later [[2026-11-30]]'),
       block('before', home.id, 'DONE earlier [[2026-11-22]]'),
       block('open', home.id, 'TODO still open [[2026-11-24]]'),
+      block('dropped', home.id, 'DROP skipped [[2026-11-25]]'),
+      block('next', home.id, 'NEXT open [[2026-11-25]]'),
       block('undated', home.id, 'DONE whenever'),
       block('note', home.id, 'met [[2026-11-24]]'),
     ]);
 
-    expect(doneIds()).toEqual(['mon', 'sun']);
+    expect(doneIds()).toEqual(['dropped', 'mon', 'sun']);
     const item = getDoneTasks(store, week).tasks.find(
       (task) => task.block.id === 'mon',
     );

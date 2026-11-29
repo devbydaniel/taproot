@@ -1,5 +1,6 @@
 import {
   collectAssignedReferenceTitles,
+  isOpenTask,
   matchesAssignedReferenceFilter,
   parseTask,
   type Block,
@@ -44,7 +45,7 @@ export function PageTasks({
   );
 
   for (const root of roots) {
-    if (parseTask(root.text)?.state === 'TODO') everOpen.current.add(root.id);
+    if (isOpenTask(root.text)) everOpen.current.add(root.id);
   }
 
   const rows = roots.filter(
@@ -68,8 +69,8 @@ export function PageTasks({
 
   if (rows.length === 0) return null;
 
-  const openCount = visibleRows.filter(
-    (block) => parseTask(block.text)?.state === 'TODO',
+  const openCount = visibleRows.filter((block) =>
+    isOpenTask(block.text),
   ).length;
 
   return (
@@ -103,9 +104,7 @@ export function PageTasks({
               <BlockContent block={block} />
             </div>
             {/* schedule/reschedule, as on the Tasks page; open tasks only */}
-            {parseTask(block.text)?.state === 'TODO' && (
-              <TaskDatePill block={block} />
-            )}
+            {isOpenTask(block.text) && <TaskDatePill block={block} />}
           </div>
         ))
       )}

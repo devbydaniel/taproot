@@ -7,6 +7,7 @@ import {
   findTimeToken,
   formatClock,
   formatDailyTitle,
+  isOpenTaskState,
   matchesAssignedReferenceFilter,
   parseTask,
   rescheduleTask,
@@ -15,8 +16,10 @@ import {
   shiftDailyTitle,
   taskDueDate,
   taskTime,
+  todayTitle,
   type Block,
   type CalendarEvent,
+  type TaskState,
   type TaskTime,
 } from '@taproot/shared';
 
@@ -65,8 +68,10 @@ export function taskLabel(text: string): string {
 interface TaskEventProps {
   kind: 'task';
   recurring: boolean;
-  /** completed: stays in its slot, struck through, fixed in place */
-  done: boolean;
+  /** DONE/DROP: stays in its slot, muted, fixed in place */
+  state: TaskState;
+  /** an overdue task shown on today instead of its past date: that date */
+  overdueFrom: string | null;
 }
 
 interface GoogleEventProps {
@@ -89,33 +94,57 @@ function localDateTime(date: string, minutes: number): string {
     : `${date}T${formatClock(minutes)}`;
 }
 
+const STATE_CLASS: Partial<Record<TaskState, string>> = {
+  MAYB: 'taproot-task-maybe',
+  DONE: 'taproot-task-done',
+  DROP: 'taproot-task-dropped',
+};
+
 /**
  * The calendar event for a dated task block. Timed tasks become blocks;
  * date-only tasks sit in the all-day row, movable between days but not
- * stretchable across them. Completed tasks keep their slot, marked done and
- * read-only (only their checkbox reopens them). The event id is the block id.
+ * stretchable across them. An overdue TODO/NEXT leaves its past slot for
+ * today's all-day row, so it can't be missed; moving it reschedules it, the
+ * text only changes then. A MAYB stays on its date, muted, even when past.
+ * Closed tasks (DONE, DROP) keep their slot, muted and read-only (only their
+ * checkbox reopens them). The event id is the block id.
  */
-export function taskEvent(block: Block): EventInput | null {
+export function taskEvent(
+  block: Block,
+  today: string = todayTitle(),
+): EventInput | null {
   const state = parseTask(block.text)?.state;
   if (state === undefined) return null;
   const date = taskDueDate(block.text);
   if (date === null) return null;
-  const time = taskTime(block.text);
-  const done = state === 'DONE';
+  const closed = !isOpenTaskState(state);
+  const overdue = !closed && state !== 'MAYB' && date < today;
+  const time = overdue ? null : taskTime(block.text);
   const extendedProps: TaskEventProps = {
     kind: 'task',
     recurring: findRecurrence(block.text) !== null,
-    done,
+    state,
+    overdueFrom: overdue ? date : null,
   };
+  const stateClass = STATE_CLASS[state];
   const base = {
     id: block.id,
     title: taskLabel(block.text) || 'Untitled task',
-    classNames: ['taproot-task', ...(done ? ['taproot-task-done'] : [])],
+    classNames: [
+      'taproot-task',
+      ...(stateClass ? [stateClass] : []),
+      ...(overdue ? ['taproot-task-overdue'] : []),
+    ],
     extendedProps,
-    ...(done ? { editable: false } : {}),
+    ...(closed ? { editable: false } : {}),
   };
   if (time === null)
-    return { ...base, start: date, allDay: true, durationEditable: false };
+    return {
+      ...base,
+      start: overdue ? today : date,
+      allDay: true,
+      durationEditable: false,
+    };
   return {
     ...base,
     start: localDateTime(date, time.start),
@@ -253,36 +282,24 @@ export function sidebarReferenceOptions(blocks: Block[]): string[] {
 }
 
 /**
- * The sidebar list: open tasks matching the reference selection (empty = All),
- * unscheduled first (oldest first), then scheduled by date — date-only before
- * timed, timed by start.
+ * The sidebar list: the next actions still to schedule — undated NEXT tasks
+ * matching the reference selection (empty = All), oldest first. Scheduling
+ * one moves it from here onto the calendar.
  */
 export function sidebarTasks(
   blocks: Block[],
   selectedTitles: ReadonlySet<string>,
 ): Block[] {
-  const rank = (block: Block) => ({
-    date: taskDueDate(block.text),
-    start: taskTime(block.text)?.start ?? -1,
-  });
   return blocks
     .filter(
       (block) =>
-        parseTask(block.text)?.state === 'TODO' &&
+        parseTask(block.text)?.state === 'NEXT' &&
+        taskDueDate(block.text) === null &&
         matchesAssignedReferenceFilter(
           block.text,
           NO_HOST_PAGE,
           selectedTitles,
         ),
     )
-    .map((block) => ({ block, ...rank(block) }))
-    .sort((a, b) => {
-      if (a.date !== b.date) {
-        if (a.date === null) return -1;
-        if (b.date === null) return 1;
-        return a.date < b.date ? -1 : 1;
-      }
-      return a.start - b.start || a.block.createdAt - b.block.createdAt;
-    })
-    .map(({ block }) => block);
+    .sort((a, b) => a.createdAt - b.createdAt);
 }

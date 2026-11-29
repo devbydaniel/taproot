@@ -56,12 +56,21 @@ describe('dayWindowRowHeight', () => {
 });
 
 describe('taskEvent', () => {
+  const TODAY = '2026-07-12';
+
   it('places a timed task as a block on its day', () => {
-    expect(taskEvent(block('TODO x [[2026-08-01]] <14:00-15:00>'))).toEqual({
+    expect(
+      taskEvent(block('TODO x [[2026-08-01]] <14:00-15:00>'), TODAY),
+    ).toEqual({
       id: 'b1',
       title: 'x',
       classNames: ['taproot-task'],
-      extendedProps: { kind: 'task', recurring: false, done: false },
+      extendedProps: {
+        kind: 'task',
+        recurring: false,
+        state: 'TODO',
+        overdueFrom: null,
+      },
       start: '2026-08-01T14:00',
       end: '2026-08-01T15:00',
       allDay: false,
@@ -69,7 +78,9 @@ describe('taskEvent', () => {
   });
 
   it('ends a task that runs to midnight at the next day start', () => {
-    expect(taskEvent(block('TODO x [[2026-08-31]] <23:45>'))).toMatchObject({
+    expect(
+      taskEvent(block('TODO x [[2026-08-31]] <23:45>'), TODAY),
+    ).toMatchObject({
       start: '2026-08-31T23:45',
       end: '2026-09-01T00:00',
     });
@@ -77,7 +88,7 @@ describe('taskEvent', () => {
 
   it('puts a date-only task in the all-day row, not stretchable', () => {
     expect(
-      taskEvent(block('TODO x [[2026-08-01]] <every week>')),
+      taskEvent(block('TODO x [[2026-08-01]] <every week>'), TODAY),
     ).toMatchObject({
       start: '2026-08-01',
       allDay: true,
@@ -87,34 +98,80 @@ describe('taskEvent', () => {
   });
 
   it('keeps a done task in its slot, marked done and read-only', () => {
-    expect(taskEvent(block('DONE x [[2026-08-01]] <14:00>'))).toEqual({
+    expect(taskEvent(block('DONE x [[2026-08-01]] <14:00>'), TODAY)).toEqual({
       id: 'b1',
       title: 'x',
       classNames: ['taproot-task', 'taproot-task-done'],
-      extendedProps: { kind: 'task', recurring: false, done: true },
+      extendedProps: {
+        kind: 'task',
+        recurring: false,
+        state: 'DONE',
+        overdueFrom: null,
+      },
       editable: false,
       start: '2026-08-01T14:00',
       end: '2026-08-01T14:30',
       allDay: false,
     });
     expect(
-      taskEvent(block('DONE x [[2026-08-01]] <every week>')),
+      taskEvent(block('DONE x [[2026-08-01]] <every week>'), TODAY),
     ).toMatchObject({
       start: '2026-08-01',
       allDay: true,
       editable: false,
-      extendedProps: { recurring: true, done: true },
+      extendedProps: { recurring: true, state: 'DONE' },
+    });
+  });
+
+  it('keeps a dropped task on its date, muted and read-only', () => {
+    expect(
+      taskEvent(block('DROP x [[2026-07-01]] <14:00>'), TODAY),
+    ).toMatchObject({
+      classNames: ['taproot-task', 'taproot-task-dropped'],
+      editable: false,
+      start: '2026-07-01T14:00',
+      extendedProps: { state: 'DROP', overdueFrom: null },
+    });
+  });
+
+  it("moves an overdue TODO/NEXT to today's all-day row", () => {
+    expect(
+      taskEvent(block('NEXT x [[2026-07-01]] <14:00>'), TODAY),
+    ).toMatchObject({
+      classNames: ['taproot-task', 'taproot-task-overdue'],
+      start: TODAY,
+      allDay: true,
+      durationEditable: false,
+      extendedProps: { state: 'NEXT', overdueFrom: '2026-07-01' },
+    });
+    expect(taskEvent(block('TODO x [[2026-07-01]]'), TODAY)).toMatchObject({
+      start: TODAY,
+      allDay: true,
+    });
+    // today's own tasks keep their slot
+    expect(
+      taskEvent(block(`TODO x [[${TODAY}]] <14:00>`), TODAY),
+    ).toMatchObject({ start: `${TODAY}T14:00`, allDay: false });
+  });
+
+  it('keeps a past MAYB on its date, muted, never overdue', () => {
+    expect(
+      taskEvent(block('MAYB x [[2026-07-01]] <14:00>'), TODAY),
+    ).toMatchObject({
+      classNames: ['taproot-task', 'taproot-task-maybe'],
+      start: '2026-07-01T14:00',
+      extendedProps: { state: 'MAYB', overdueFrom: null },
     });
   });
 
   it('skips undated and non-task blocks', () => {
-    expect(taskEvent(block('DONE x <14:00>'))).toBeNull();
-    expect(taskEvent(block('TODO x <14:00>'))).toBeNull();
-    expect(taskEvent(block('x [[2026-08-01]] <14:00>'))).toBeNull();
+    expect(taskEvent(block('DONE x <14:00>'), TODAY)).toBeNull();
+    expect(taskEvent(block('TODO x <14:00>'), TODAY)).toBeNull();
+    expect(taskEvent(block('x [[2026-08-01]] <14:00>'), TODAY)).toBeNull();
   });
 
   it('labels an empty task', () => {
-    expect(taskEvent(block('TODO [[2026-08-01]]'))?.title).toBe(
+    expect(taskEvent(block('TODO [[2026-08-01]]'), TODAY)?.title).toBe(
       'Untitled task',
     );
   });
@@ -294,37 +351,26 @@ describe('placeTask', () => {
 
 describe('sidebar tasks', () => {
   const tasks = [
-    block('TODO late [[2026-08-03]] <10:00> [[Anna]]', 'late', 1),
-    block('TODO early [[2026-08-03]] <08:00>', 'early', 2),
-    block('TODO allday [[2026-08-03]] [[Bob]]', 'allday', 3),
-    block('TODO first [[2026-08-01]]', 'first', 4),
-    block('TODO new inbox [[Anna]] #Bob', 'new', 6),
-    block('TODO old inbox', 'old', 5),
+    block('NEXT dated [[2026-08-03]] <10:00> [[Anna]]', 'dated', 1),
+    block('NEXT new [[Anna]] #Bob', 'new', 6),
+    block('NEXT old', 'old', 5),
+    block('NEXT bob [[Bob]]', 'bob', 7),
+    block('TODO inbox [[Anna]]', 'todo', 2),
+    block('MAYB maybe [[Anna]]', 'maybe', 3),
     block('DONE done [[Anna]]', 'done', 0),
     block('note [[Anna]]', 'note', 0),
   ];
   const ids = (blocks: Block[]) => blocks.map((b) => b.id);
 
-  it('lists every open task for All: unscheduled first, then by date and time', () => {
-    expect(ids(sidebarTasks(tasks, new Set()))).toEqual([
-      'old',
-      'new',
-      'first',
-      'allday',
-      'early',
-      'late',
-    ]);
+  it('lists only the undated NEXT tasks for All, oldest first', () => {
+    expect(ids(sidebarTasks(tasks, new Set()))).toEqual(['old', 'new', 'bob']);
   });
 
-  it('keeps exactly the open tasks linking to a selected reference', () => {
-    expect(ids(sidebarTasks(tasks, new Set(['Anna'])))).toEqual([
-      'new',
-      'late',
-    ]);
+  it('keeps exactly the NEXT tasks linking to a selected reference', () => {
+    expect(ids(sidebarTasks(tasks, new Set(['Anna'])))).toEqual(['new']);
     expect(ids(sidebarTasks(tasks, new Set(['Anna', 'Bob'])))).toEqual([
       'new',
-      'allday',
-      'late',
+      'bob',
     ]);
   });
 

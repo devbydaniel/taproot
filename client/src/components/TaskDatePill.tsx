@@ -4,6 +4,7 @@ import {
   formatClock,
   formatDailyTitle,
   parseDailyTitle,
+  parseTask,
   shiftDailyTitle,
   taskDueDate,
   taskTime,
@@ -21,6 +22,13 @@ import {
   PopoverTrigger,
 } from '@/components/ui/popover';
 import { cn } from '@/lib/utils';
+
+/** A past date is overdue, except on a MAYB: that's a reminder to look again. */
+function isOverdue(text: string, dueDate: string | null, today: string) {
+  return (
+    dueDate !== null && dueDate < today && parseTask(text)?.state !== 'MAYB'
+  );
+}
 
 /**
  * Clickable due-date chip on a task row: quick reschedules (Today / Tomorrow /
@@ -45,7 +53,7 @@ export function TaskDatePill({
   const dueDate = taskDueDate(block.text);
   const time = taskTime(block.text);
   const today = todayTitle();
-  const overdue = dueDate !== null && dueDate < today;
+  const overdue = isOverdue(block.text, dueDate, today);
 
   const pick = (title: string | null) => {
     setOpen(false);

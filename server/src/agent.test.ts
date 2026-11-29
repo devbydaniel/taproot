@@ -10,7 +10,11 @@ import {
   agentTasks,
 } from './agent.js';
 import { createAgentApi } from './agentApi.js';
-import { isFailure, type AgentBlockNode } from './agentSchemas.js';
+import {
+  isFailure,
+  type AgentBlockNode,
+  type AgentTaskStateFilter,
+} from './agentSchemas.js';
 import {
   agentAppend,
   agentDelete,
@@ -238,6 +242,32 @@ describe('agentSetTaskState', () => {
     ok(agentSetTaskState(store, spawnedId, 'none', now));
     const open = agentTasks(store);
     expect(open.groups).toHaveLength(0);
+  });
+
+  it('dropping a recurring task spawns the next instance in its open state', () => {
+    const now = new Date('2026-07-12T10:00');
+    const out = ok(
+      agentAppend(store, {
+        page: 'Chores',
+        blocks: [{ text: 'NEXT review inbox <every week> [[2026-07-10]]' }],
+      }),
+    );
+    const taskId = out.result.created[0]!.id;
+    const dropped = ok(agentSetTaskState(store, taskId, 'DROP', now));
+    expect(dropped.result.text).toBe(
+      'DROP review inbox <every week> [[2026-07-10]]',
+    );
+    expect(dropped.result.spawned?.text).toBe(
+      'NEXT review inbox <every week> [[2026-07-17]]',
+    );
+    // closed -> closed does not spawn again
+    const done = ok(agentSetTaskState(store, taskId, 'DONE', now));
+    expect(done.result.spawned).toBeNull();
+    // open -> open does not spawn either
+    const maybe = ok(
+      agentSetTaskState(store, dropped.result.spawned!.id, 'MAYB', now),
+    );
+    expect(maybe.result.spawned).toBeNull();
   });
 
   it('the next instance of a recurring task keeps its time token', () => {
@@ -476,21 +506,30 @@ describe('agentPageTasks', () => {
         page: 'Inbox',
         blocks: [
           { text: 'TODO ship [[Project X]]' },
+          { text: 'NEXT call [[Project X]]' },
+          { text: 'MAYB extend [[Project X]]' },
           { text: 'DONE spec [[Project X]]' },
+          { text: 'DROP old plan [[Project X]]' },
           { text: 'plain note on [[Project X]]' },
         ],
       }),
     );
-    const open = ok(agentPageTasks(store, { title: 'Project X' }));
-    expect(open.groups[0]?.tasks.map((t) => t.text)).toEqual([
+    const tasksFor = (state?: AgentTaskStateFilter) =>
+      ok(
+        agentPageTasks(store, { title: 'Project X' }, state),
+      ).groups[0]?.tasks.map((t) => t.text);
+    expect(tasksFor()).toEqual([
       'TODO ship [[Project X]]',
+      'NEXT call [[Project X]]',
+      'MAYB extend [[Project X]]',
     ]);
-    const done = ok(agentPageTasks(store, { title: 'Project X' }, 'DONE'));
-    expect(done.groups[0]?.tasks.map((t) => t.text)).toEqual([
+    expect(tasksFor('closed')).toEqual([
       'DONE spec [[Project X]]',
+      'DROP old plan [[Project X]]',
     ]);
-    const all = ok(agentPageTasks(store, { title: 'Project X' }, 'all'));
-    expect(all.groups[0]?.tasks).toHaveLength(2);
+    expect(tasksFor('DONE')).toEqual(['DONE spec [[Project X]]']);
+    expect(tasksFor('NEXT')).toEqual(['NEXT call [[Project X]]']);
+    expect(tasksFor('all')).toHaveLength(5);
   });
 });
 

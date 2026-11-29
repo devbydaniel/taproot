@@ -1,4 +1,5 @@
 import type { BLOCK_KINDS, CHAT_ROLES, Op } from './ops.js';
+import type { TaskState } from './tasks.js';
 
 export interface Page {
   id: string;
@@ -178,6 +179,8 @@ export interface TaskTime {
 /** One open task for the Tasks page; date/link facts are derived from block text. */
 export interface TaskListItem {
   block: Block;
+  /** the block's task marker */
+  state: TaskState;
   /** the page the block lives on */
   page: Page;
   /** first YYYY-MM-DD page reference in the block text; null when undated */

@@ -1,5 +1,6 @@
 import type { EventContentArg } from '@fullcalendar/core';
-import { Check, Repeat, Video } from 'lucide-react';
+import { dailyDisplayLabel, type TaskState } from '@taproot/shared';
+import { Check, Repeat, Video, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import type { CalendarEventProps } from '@/lib/calendar';
 
@@ -9,7 +10,12 @@ export function CalendarEventContent({ arg }: { arg: EventContentArg }) {
   if (props.kind === 'google')
     return <GoogleEventContent arg={arg} meet={props.meet} />;
   return (
-    <TaskEventContent arg={arg} recurring={props.recurring} done={props.done} />
+    <TaskEventContent
+      arg={arg}
+      recurring={props.recurring}
+      state={props.state}
+      overdueFrom={props.overdueFrom}
+    />
   );
 }
 
@@ -40,36 +46,50 @@ function GoogleEventContent({
   );
 }
 
-/** a task: checkbox, title and time; a done one checked and struck through */
+/**
+ * a task: checkbox, title and time; a done one checked and struck through, a
+ * dropped one crossed and muted, an overdue one with the date it was due
+ */
 function TaskEventContent({
   arg,
   recurring,
-  done,
+  state,
+  overdueFrom,
 }: {
   arg: EventContentArg;
   recurring: boolean;
-  done: boolean;
+  state: TaskState;
+  overdueFrom: string | null;
 }) {
-  const action = done ? 'Reopen' : 'Complete';
+  const done = state === 'DONE';
+  const closed = done || state === 'DROP';
+  const action = closed ? 'Reopen' : 'Complete';
   return (
     <div className="flex h-full min-w-0 items-start gap-1 overflow-hidden px-1 py-0.5 text-xs leading-4">
       <button
         type="button"
         role="checkbox"
-        aria-checked={done}
+        aria-checked={closed}
         data-task-checkbox
         title={`${action} task`}
         aria-label={`${action} ${arg.event.title}`}
         className={cn(
           'mt-px flex size-3 shrink-0 items-center justify-center rounded-[3px] border',
-          done
+          closed
             ? 'border-muted-foreground bg-muted-foreground text-background hover:bg-muted-foreground/70'
             : 'border-primary bg-background hover:bg-primary/30',
+          state === 'MAYB' && 'border-dashed border-muted-foreground',
         )}
       >
         {done && <Check className="size-2.5" strokeWidth={3} />}
+        {state === 'DROP' && <X className="size-2.5" strokeWidth={3} />}
       </button>
-      <div className={cn('min-w-0', done && 'text-muted-foreground')}>
+      <div
+        className={cn(
+          'min-w-0',
+          (closed || state === 'MAYB') && 'text-muted-foreground',
+        )}
+      >
         <div className={cn('truncate font-medium', done && 'line-through')}>
           {recurring && (
             <Repeat
@@ -81,6 +101,11 @@ function TaskEventContent({
         </div>
         {arg.timeText && (
           <div className="truncate text-muted-foreground">{arg.timeText}</div>
+        )}
+        {overdueFrom && (
+          <div className="truncate text-destructive">
+            due {dailyDisplayLabel(overdueFrom)}
+          </div>
         )}
       </div>
     </div>

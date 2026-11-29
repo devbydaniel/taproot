@@ -3,9 +3,20 @@ import { cutToken, findAngleToken, type AngleToken } from './tokens.js';
 import type { Block, TaskListItem, TaskTime } from './types.js';
 import { findPageReferences } from './wikilinks.js';
 
-export type TaskState = 'TODO' | 'DONE';
+/** Every task marker, in the order the state menu offers them. */
+export const TASK_STATES = ['DONE', 'NEXT', 'TODO', 'MAYB', 'DROP'] as const;
+export type TaskState = (typeof TASK_STATES)[number];
 
-const TASK_RE = /^(TODO|DONE)(?: |$)/;
+/** Still to do: TODO, NEXT (the next actions) and MAYB (someday/maybe). */
+export const OPEN_TASK_STATES = ['TODO', 'NEXT', 'MAYB'] as const;
+/** Finished: DONE, or DROP (decided against); both carry a completion time. */
+export const CLOSED_TASK_STATES = ['DONE', 'DROP'] as const;
+
+export function isOpenTaskState(state: TaskState): boolean {
+  return (OPEN_TASK_STATES as readonly TaskState[]).includes(state);
+}
+
+const TASK_RE = new RegExp(`^(${TASK_STATES.join('|')})(?: |$)`);
 
 /** A block is a task iff its text starts with a task marker. */
 export function parseTask(
@@ -16,6 +27,12 @@ export function parseTask(
   return { state: match[1] as TaskState, rest: text.slice(match[0].length) };
 }
 
+/** True when the text is a task in an open state (TODO, NEXT, MAYB). */
+export function isOpenTask(text: string): boolean {
+  const parsed = parseTask(text);
+  return parsed !== null && isOpenTaskState(parsed.state);
+}
+
 /** Replace (or remove, with null) the task marker, keeping the rest of the text. */
 export function withTaskState(text: string, state: TaskState | null): string {
   const parsed = parseTask(text);
@@ -23,11 +40,11 @@ export function withTaskState(text: string, state: TaskState | null): string {
   return state === null ? rest : `${state} ${rest}`;
 }
 
-/** Cmd-Enter cycle: plain → TODO → DONE → plain. */
+/** Cmd-Enter cycle: plain → TODO → DONE → plain; NEXT/MAYB → DONE, DROP → plain. */
 export function cycleTaskState(text: string): string {
   const parsed = parseTask(text);
   if (!parsed) return withTaskState(text, 'TODO');
-  return withTaskState(text, parsed.state === 'TODO' ? 'DONE' : null);
+  return withTaskState(text, isOpenTaskState(parsed.state) ? 'DONE' : null);
 }
 
 /** First YYYY-MM-DD page reference in the text, with its spans; the task's date rule. */
@@ -186,14 +203,18 @@ export function assignTaskPage(text: string, title: string): string {
 }
 
 export interface TaskBuckets {
-  /** no page link, no date — untriaged; createdAt asc (stalest first) */
+  /** TODO without page link or date — untriaged; createdAt asc (stalest first) */
   inbox: TaskListItem[];
-  /** dueDate < today — dueDate asc, then createdAt */
+  /** TODO/NEXT, dueDate < today — dueDate asc, then createdAt */
   overdue: TaskListItem[];
-  /** dueDate === today — createdAt asc */
+  /** TODO/NEXT, dueDate === today — createdAt asc */
   today: TaskListItem[];
-  /** dueDate > today — dueDate asc, then createdAt */
+  /** undated NEXT — createdAt asc */
+  next: TaskListItem[];
+  /** TODO/NEXT, dueDate > today — dueDate asc, then createdAt */
   upcoming: TaskListItem[];
+  /** every MAYB, dated or not — dueDate asc, undated last, then createdAt */
+  maybe: TaskListItem[];
 }
 
 const byDueDate = (a: TaskListItem, b: TaskListItem) =>
@@ -203,45 +224,67 @@ const byDueDate = (a: TaskListItem, b: TaskListItem) =>
       ? -1
       : 1;
 
+const byCreatedAt = (a: TaskListItem, b: TaskListItem) =>
+  a.block.createdAt - b.block.createdAt;
+
 /**
- * Split open tasks into the Tasks-page sections. A date always wins over a
- * page link (dated = triaged); undated page-linked tasks belong to their
- * page, not the Tasks page, and are dropped.
+ * Split open tasks into the Tasks-page tabs. MAYB is its own list and never
+ * overdue. For TODO and NEXT a date always wins (dated = triaged); an undated
+ * NEXT is a next action, an undated TODO without a page link is untriaged,
+ * and an undated page-linked TODO belongs to its page, not the Tasks page,
+ * and is dropped. Closed states bucket like TODO (callers pass open tasks).
  */
 export function bucketTasks(items: TaskListItem[], today: string): TaskBuckets {
   const inbox: TaskListItem[] = [];
   const overdue: TaskListItem[] = [];
   const todayItems: TaskListItem[] = [];
+  const next: TaskListItem[] = [];
   const upcoming: TaskListItem[] = [];
+  const maybe: TaskListItem[] = [];
   for (const item of items) {
-    if (item.dueDate !== null) {
+    if (item.state === 'MAYB') {
+      maybe.push(item);
+    } else if (item.dueDate !== null) {
       if (item.dueDate < today) overdue.push(item);
       else if (item.dueDate === today) todayItems.push(item);
       else upcoming.push(item);
+    } else if (item.state === 'NEXT') {
+      next.push(item);
     } else if (!item.hasPageLink) {
       inbox.push(item);
     }
   }
-  inbox.sort((a, b) => a.block.createdAt - b.block.createdAt);
+  inbox.sort(byCreatedAt);
   overdue.sort(byDueDate);
-  todayItems.sort((a, b) => a.block.createdAt - b.block.createdAt);
+  todayItems.sort(byCreatedAt);
+  next.sort(byCreatedAt);
   upcoming.sort(byDueDate);
-  return { inbox, overdue, today: todayItems, upcoming };
+  maybe.sort((a, b) =>
+    a.dueDate === null || b.dueDate === null
+      ? a.dueDate === b.dueDate
+        ? byCreatedAt(a, b)
+        : a.dueDate === null
+          ? 1
+          : -1
+      : byDueDate(a, b),
+  );
+  return { inbox, overdue, today: todayItems, next, upcoming, maybe };
 }
 
 export interface AgendaBuckets {
-  /** dueDate < today; only when the displayed day IS today — dueDate asc, then createdAt */
+  /** TODO/NEXT, dueDate < today; only when the displayed day IS today — dueDate asc, then createdAt */
   overdue: TaskListItem[];
   /** dueDate === the displayed page's title — createdAt asc */
   dueThisDay: TaskListItem[];
-  /** open TODOs from the page's own outline, minus dated ones shown above — outline order */
+  /** open tasks from the page's own outline, minus dated ones shown above — outline order */
   onPage: Block[];
 }
 
 /**
  * Buckets for the daily-page agenda widget. Overdue means an explicit past
- * date link only (undated tasks on old daily pages don't count) and appears
- * only when the displayed day is the real today; dueThisDay follows the
+ * date link only (undated tasks on old daily pages don't count), never for a
+ * MAYB, and appears only when the displayed day is the real today; dueThisDay
+ * follows the
  * displayed page, so past and future days show their own agenda. onPage walks
  * the page's blocks in document order — collapsed subtrees included — and
  * skips blocks already claimed by the dated sections.
@@ -257,7 +300,12 @@ export function bucketAgenda(
   for (const item of items) {
     if (item.dueDate === null) continue;
     if (item.dueDate === pageTitle) dueThisDay.push(item);
-    else if (pageTitle === today && item.dueDate < today) overdue.push(item);
+    else if (
+      pageTitle === today &&
+      item.dueDate < today &&
+      item.state !== 'MAYB'
+    )
+      overdue.push(item);
   }
   overdue.sort(byDueDate);
   dueThisDay.sort((a, b) => a.block.createdAt - b.block.createdAt);
@@ -276,7 +324,7 @@ export function bucketAgenda(
     const children = byParent.get(parentId) ?? [];
     children.sort((a, b) => (a.orderKey < b.orderKey ? -1 : 1));
     for (const child of children) {
-      if (!claimed.has(child.id) && parseTask(child.text)?.state === 'TODO') {
+      if (!claimed.has(child.id) && isOpenTask(child.text)) {
         onPage.push(child);
       }
       visit(child.id);

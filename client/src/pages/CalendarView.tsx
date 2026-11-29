@@ -14,6 +14,7 @@ import timeGridPlugin from '@fullcalendar/timegrid';
 import {
   formatClock,
   formatDailyTitle,
+  todayTitle,
   type Block,
   type CalendarSyncStatus,
 } from '@taproot/shared';
@@ -77,13 +78,14 @@ const TOUCH_QUERY = '(pointer: coarse)';
 
 /**
  * Week/day calendar of dated tasks, opening on the 08:00–20:00 window. Timed
- * tasks are blocks, date-only tasks sit in the all-day row; completed ones
- * stay in place, struck through and fixed, until their checkbox reopens them.
- * Moving, resizing and dropping on the all-day row rewrite an open task's
- * date link and time token — ordinary update_text ops, so they work offline
- * and reach other clients like any edit. A sidebar of open tasks (filtered by
- * reference) schedules them: drag one onto a slot, or pick it and then
- * click/tap a slot (the only way on touch and phones).
+ * tasks are blocks, date-only tasks sit in the all-day row, overdue ones in
+ * today's; completed and dropped ones stay in place, muted and fixed, until
+ * their checkbox reopens them. Moving, resizing and dropping on the all-day
+ * row rewrite an open task's date link and time token — ordinary update_text
+ * ops, so they work offline and reach other clients like any edit. A sidebar
+ * of the unscheduled NEXT tasks (filtered by reference) schedules them: drag
+ * one onto a slot, or pick it and then click/tap a slot (the only way on
+ * touch and phones).
  * Synced Google events sit alongside, read-only; clicking one opens its Meet
  * call or the event in Google Calendar.
  */
@@ -107,15 +109,17 @@ export function CalendarView() {
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [pickedId, setPickedId] = useState<string | null>(null);
 
+  // overdue tasks move to today, so the events follow the date too
+  const today = todayTitle();
   const events = useMemo(
     () => [
       ...google.events,
       ...taskBlocks.flatMap((block) => {
-        const event = taskEvent(block);
+        const event = taskEvent(block, today);
         return event ? [event] : [];
       }),
     ],
-    [google.events, taskBlocks],
+    [google.events, taskBlocks, today],
   );
 
   const openTasks = useMemo(
@@ -168,9 +172,16 @@ export function CalendarView() {
 
   const reschedule = (info: EventDropArg | EventResizeDoneArg) => {
     const { event } = info;
-    const schedule = event.start
-      ? slotSchedule(event.start, event.end, event.allDay)
-      : null;
+    const props = event.extendedProps as CalendarEventProps;
+    // an overdue task is shown without its time, so landing it on a slot
+    // goes by its time token's duration, like a sidebar task
+    const block = blocks[event.id];
+    const overdue = props.kind === 'task' && props.overdueFrom !== null;
+    const schedule = !event.start
+      ? null
+      : overdue && block
+        ? placeTask(block.text, event.start, event.allDay)
+        : slotSchedule(event.start, event.end, event.allDay);
     if (!schedule || !scheduleTask(event.id, schedule.date, schedule.time))
       info.revert();
   };
