@@ -114,19 +114,45 @@ describe('relativeTime', () => {
   const now = at('2026-11-29T15:00:00Z');
   const ago = (ms: number) => relativeTime(now - ms, now);
 
-  it('names the largest whole unit', () => {
+  it('names minutes and hours within a day', () => {
     expect(ago(0)).toBe('just now');
     expect(ago(59_000)).toBe('just now');
     expect(ago(-5_000)).toBe('just now');
     expect(ago(60_000)).toBe('1 minute ago');
     expect(ago(5 * 60_000)).toBe('5 minutes ago');
-    expect(ago(3 * 3_600_000)).toBe('3 hours ago');
+    expect(ago(3_600_000)).toBe('1 hour ago');
+    expect(ago(23 * 3_600_000)).toBe('23 hours ago');
+  });
+
+  it('counts days, never weeks, up to a month', () => {
     expect(ago(30 * 3_600_000)).toBe('yesterday');
     expect(ago(3 * 86_400_000)).toBe('3 days ago');
+    expect(ago(7 * 86_400_000)).toBe('7 days ago');
     expect(ago(10 * 86_400_000)).toBe('10 days ago');
+    expect(ago(14 * 86_400_000)).toBe('14 days ago');
     expect(ago(29 * 86_400_000)).toBe('29 days ago');
-    expect(ago(45 * 86_400_000)).toBe('last month');
+  });
+
+  it('counts Berlin calendar days, so yesterday is the day before today', () => {
+    // now: 08:00 CET Nov 29; 30 hours back is 02:00 CET Nov 28 …
+    const morning = at('2026-11-29T07:00:00Z');
+    expect(relativeTime(morning - 30 * 3_600_000, morning)).toBe('yesterday');
+    // … and 33 hours back is 23:00 CET Nov 27
+    expect(relativeTime(morning - 33 * 3_600_000, morning)).toBe('2 days ago');
+  });
+
+  it('says at least yesterday after 24 hours on the 25-hour DST day', () => {
+    // 00:30 CEST to 23:30 CET, both on Oct 25
+    expect(
+      relativeTime(at('2026-10-24T22:30:00Z'), at('2026-10-25T22:30:00Z')),
+    ).toBe('yesterday');
+  });
+
+  it('counts whole months and years, not calendar ones', () => {
+    expect(ago(30 * 86_400_000)).toBe('1 month ago');
+    expect(ago(45 * 86_400_000)).toBe('1 month ago');
     expect(ago(100 * 86_400_000)).toBe('3 months ago');
-    expect(ago(400 * 86_400_000)).toBe('last year');
+    expect(ago(400 * 86_400_000)).toBe('1 year ago');
+    expect(ago(800 * 86_400_000)).toBe('2 years ago');
   });
 });

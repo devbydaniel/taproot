@@ -60,26 +60,31 @@ export function groupChatsByActivity<T extends { lastActivityAt: number }>(
   })).filter((group) => group.chats.length > 0);
 }
 
-const relativeFormat = new Intl.RelativeTimeFormat('en', { numeric: 'auto' });
+const MINUTE_MS = 60_000;
+const HOUR_MS = 3_600_000;
 
-const UNITS: [Intl.RelativeTimeFormatUnit, number][] = [
-  ['year', 365 * DAY_MS],
-  ['month', 30 * DAY_MS],
-  ['day', DAY_MS],
-  ['hour', 3_600_000],
-  ['minute', 60_000],
-];
+// numeric: 'auto' only for days ("yesterday"): for months and years it says
+// "last month"/"last year", calendar words that are wrong for e.g. 31 days
+// ago on Dec 1, so those count elapsed time ("1 month ago")
+const dayFormat = new Intl.RelativeTimeFormat('en', { numeric: 'auto' });
+const numericFormat = new Intl.RelativeTimeFormat('en', { numeric: 'always' });
 
 /**
- * How long ago an instant was, in its largest whole unit: "just now" under a
- * minute (and for times slightly in the future), then "5 minutes ago",
- * "3 hours ago", "yesterday", "10 days ago", "last month", …
+ * How long ago an instant was: "just now" under a minute (and for times
+ * slightly in the future), then "5 minutes ago", "3 hours ago", then Berlin
+ * calendar days like the groups ("yesterday", "10 days ago"), then whole
+ * 30-day months ("1 month ago") and 365-day years. Never weeks.
  */
 export function relativeTime(epochMs: number, now: number): string {
   const elapsed = now - epochMs;
-  for (const [unit, size] of UNITS) {
-    if (elapsed >= size)
-      return relativeFormat.format(-Math.floor(elapsed / size), unit);
-  }
-  return 'just now';
+  if (elapsed < MINUTE_MS) return 'just now';
+  if (elapsed < HOUR_MS)
+    return numericFormat.format(-Math.floor(elapsed / MINUTE_MS), 'minute');
+  if (elapsed < DAY_MS)
+    return numericFormat.format(-Math.floor(elapsed / HOUR_MS), 'hour');
+  // at least 1: 24 hours can stay within the 25-hour day DST ends on
+  const days = Math.max(1, berlinDayNumber(now) - berlinDayNumber(epochMs));
+  if (days < 30) return dayFormat.format(-days, 'day');
+  if (days < 365) return numericFormat.format(-Math.floor(days / 30), 'month');
+  return numericFormat.format(-Math.floor(days / 365), 'year');
 }
