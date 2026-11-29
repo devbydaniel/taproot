@@ -19,7 +19,10 @@ export function CalendarEventContent({ arg }: { arg: EventContentArg }) {
   );
 }
 
-/** a Google event: title and time, a camera when it has a Meet call */
+/**
+ * a Google event: title and time, a camera when it has a Meet call; hovering
+ * shows the full title
+ */
 function GoogleEventContent({
   arg,
   meet,
@@ -28,7 +31,10 @@ function GoogleEventContent({
   meet: boolean;
 }) {
   return (
-    <div className="h-full min-w-0 overflow-hidden px-1 py-0.5 text-xs leading-4">
+    <div
+      title={arg.event.title}
+      className="h-full min-w-0 overflow-hidden px-1 py-0.5 text-xs leading-4"
+    >
       <div className="truncate font-medium">
         {meet && (
           <Video
@@ -48,7 +54,8 @@ function GoogleEventContent({
 
 /**
  * a task: checkbox, title and time; a done one checked and struck through, a
- * dropped one crossed and muted, an overdue one with the date it was due
+ * dropped one crossed and muted, an overdue one with the date it was due;
+ * hovering shows the full title
  */
 function TaskEventContent({
   arg,
@@ -65,7 +72,10 @@ function TaskEventContent({
   const closed = done || state === 'DROP';
   const action = closed ? 'Reopen' : 'Complete';
   return (
-    <div className="flex h-full min-w-0 items-start gap-1 overflow-hidden px-1 py-0.5 text-xs leading-4">
+    <div
+      title={arg.event.title}
+      className="flex h-full min-w-0 items-start gap-1 overflow-hidden px-1 py-0.5 text-xs leading-4"
+    >
       <button
         type="button"
         role="checkbox"
