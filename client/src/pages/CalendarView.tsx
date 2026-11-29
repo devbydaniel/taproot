@@ -60,8 +60,14 @@ import { useStore } from '@/store';
 
 const VIEWS = [
   { type: 'timeGridWeek', label: 'Week' },
+  { type: 'timeGridWorkWeek', label: 'Work week' },
   { type: 'timeGridDay', label: 'Day' },
 ] as const;
+
+/** the week view without Saturday and Sunday */
+const CUSTOM_VIEWS = {
+  timeGridWorkWeek: { type: 'timeGridWeek', weekends: false },
+};
 
 const SHORT_TITLE_FORMAT = { month: 'short', day: 'numeric' } as const;
 
@@ -77,9 +83,9 @@ const NARROW_QUERY = '(max-width: 767px)';
 const TOUCH_QUERY = '(pointer: coarse)';
 
 /**
- * Week/day calendar of dated tasks, opening on the 08:00–20:00 window. Timed
- * tasks are blocks, date-only tasks sit in the all-day row, overdue ones in
- * today's; completed and dropped ones stay in place, muted and fixed, until
+ * Week/work week/day calendar of dated tasks, opening on the 08:00–20:00
+ * window. Timed tasks are blocks, date-only tasks sit in the all-day row,
+ * overdue ones in today's; completed and dropped ones stay in place, muted and fixed, until
  * their checkbox reopens them. Moving, resizing and dropping on the all-day
  * row rewrite an open task's date link and time token — ordinary update_text
  * ops, so they work offline and reach other clients like any edit. A sidebar
@@ -262,6 +268,7 @@ export function CalendarView() {
             <FullCalendar
               ref={calendarRef}
               plugins={[timeGridPlugin, interactionPlugin]}
+              views={CUSTOM_VIEWS}
               initialView={narrow ? 'timeGridDay' : 'timeGridWeek'}
               headerToolbar={false}
               height="100%"
@@ -430,8 +437,8 @@ function TaskDrawer({
 }
 
 /**
- * Week/day toggle; `compact` (phones, where the header is tight) is a single
- * button naming the other view.
+ * Week/work week/day toggle; `compact` (phones, where the header is tight) is
+ * a single button switching between the day view and the full week.
  */
 function ViewSwitch({
   current,
@@ -443,7 +450,8 @@ function ViewSwitch({
   onChange: (type: string) => void;
 }) {
   if (compact) {
-    const other = VIEWS.find((option) => option.type !== current) ?? VIEWS[0];
+    const [week, , day] = VIEWS;
+    const other = current === day.type ? week : day;
     return (
       <Button
         variant="ghost"
