@@ -22,6 +22,8 @@ npm run calendar:token -w server   # mint the Google calendar refresh token (OAu
   - `drizzle/` — generated migrations, applied by `migrate()` in `db.ts` at startup
   - `ops.ts` — write path: op interpreter + derived-index upkeep
   - `queries.ts` — read path: returns payload types from `shared/`
+  - `chatOps.ts`, `pinFolderOps.ts` — write side of chats and pin folders, run only from `applyOp` inside the `applyOps` transaction; `chatQueries.ts` — read side of chats
+  - `chatDispatch.ts` — delivers chat user messages to the assistant: a signed webhook to agentqueue after the op transaction commits (`onUserMessages` hook in `chatOps.ts`); agentqueue reports back via `POST /api/agent/chats/:chatId/activities`. Its own writes (working status, not-delivered notices) go through `applyOps`. Off unless `TAPROOT_AGENTQUEUE_URL` and `TAPROOT_AGENTQUEUE_SIGNING_SECRET` are set (`TAPROOT_AGENTQUEUE_TRIGGER` defaults to `taproot`)
   - `index.ts` — routes + WebSocket broadcast, no logic
   - `calendarSync.ts` — read-only mirror of a Google calendar into `calendar_events` (every 5 min, today −7 … +56 days); `google.ts` is its HTTP client, `berlinTime.ts` its Europe/Berlin date math. Off unless `TAPROOT_GOOGLE_CLIENT_ID`, `TAPROOT_GOOGLE_CLIENT_SECRET` and `TAPROOT_GOOGLE_REFRESH_TOKEN` are set (`TAPROOT_GOOGLE_CALENDAR_ID` defaults to `primary`)
 - `client/` — Vite + React 19 + Tailwind 4 (design tokens in `index.css` — all colors/spacing come from there, never hardcode), zustand store, CodeMirror 6.
@@ -34,7 +36,7 @@ The one big architectural rule. `Op` shapes are defined **once**, as zod schemas
 
 Flow: client applies ops optimistically (`client/src/actions.ts` → `dispatch`) → POST `/api/ops` → server validates with `opsRequestSchema.safeParse` at the boundary → `applyOps` runs them in one transaction → broadcast over `/ws` → other clients apply them (clients ignore their own echo via `clientId`).
 
-`/ws` carries `ServerMessage` (`shared/src/types.ts`): `OpsBroadcast` plus `CalendarBroadcast` (`type: 'calendar'`, sent when the cached Google events or the sync state change — refetch `/api/calendar/events`). Clients switch on `type` and ignore types they don't know.
+`/ws` carries `ServerMessage` (`shared/src/types.ts`): `OpsBroadcast`, `CalendarBroadcast` (`type: 'calendar'`, sent when the cached Google events or the sync state change — refetch `/api/calendar/events`) and `ChatBroadcast` (`type: 'chat'`, the temporary tool status of a running assistant chat — never stored). Clients switch on `type` and ignore types they don't know.
 
 - IDs are **client-generated** (nanoid). Sibling order is **fractional-index strings** (`fractional-indexing`), never integers.
 - Text updates are debounced 400 ms in `actions.ts`; structural ops must call `flushText()` first to preserve op ordering.
@@ -42,7 +44,7 @@ Flow: client applies ops optimistically (`client/src/actions.ts` → `dispatch`)
 
 ## Invariants — do not break
 
-1. **All writes go through `applyOps`** (`server/src/ops.ts`). Never INSERT/UPDATE tables from anywhere else. Two documented exceptions: `reindexTasks`, and `calendarSync.ts`, the only writer of `calendar_events`/`calendar_sync` — an external cache of Google data, not user content. Store only the fields already in `calendar_events` (no descriptions, no attendees).
+1. **All writes go through `applyOps`** (`server/src/ops.ts`). Never INSERT/UPDATE tables from anywhere else (`chatOps.ts`/`pinFolderOps.ts` run inside `applyOp` and `chatDispatch.ts` calls `applyOps` — not exceptions). Two documented exceptions: `reindexTasks`, and `calendarSync.ts`, the only writer of `calendar_events`/`calendar_sync` — an external cache of Google data, not user content. Store only the fields already in `calendar_events` (no descriptions, no attendees).
 2. **`refs` and `tasks` are derived state**, recomputed from block text on every create/update and rebuilt at startup by `reindexTasks`. Never written from `queries.ts`, never hand-edited. Block text is the source of truth.
 3. **Wikilink syntax lives only in `shared/src/wikilinks.ts`**; task-marker syntax only in `shared/src/tasks.ts` (a block is a task iff its text starts with `TODO `/`DONE `). Referenced pages are auto-created (`ensurePage`).
 4. **`shared/` stays pure** — importing Node or server modules there breaks the client.
