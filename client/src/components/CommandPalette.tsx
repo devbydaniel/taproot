@@ -1,5 +1,6 @@
+import { EditorView } from '@codemirror/view';
 import { useHotkey } from '@tanstack/react-hotkeys';
-import { FileText, Plus } from 'lucide-react';
+import { FileText, Focus, Plus } from 'lucide-react';
 import { useRef, useState } from 'react';
 import { useLocation } from 'wouter';
 import {
@@ -17,24 +18,42 @@ import {
   usePaletteOpen,
   type PaletteAction,
 } from '@/lib/palette';
-import { useStore } from '@/store';
+import { useStore, type FocusTarget } from '@/store';
+
+/** the block being edited, with the editor's actual cursor */
+function editedBlock(): FocusTarget | null {
+  const { focused } = useStore.getState();
+  if (!focused) return null;
+  const active = document.activeElement;
+  const view =
+    active instanceof HTMLElement ? EditorView.findFromDOM(active) : null;
+  return view
+    ? { ...focused, cursor: view.state.selection.main.head }
+    : focused;
+}
 
 /**
- * Mod+K: the current view's actions (usePaletteActions) on top, then the
- * page search, which also creates a page by the typed title.
+ * Mod+K: zooming into the block being edited (opening the palette ends the
+ * edit, so it is noted on Mod+K, and closing the palette without a pick
+ * resumes it at the same cursor), the current view's actions
+ * (usePaletteActions), then the page search, which also creates a page by the
+ * typed title.
  */
 export function CommandPalette() {
   const open = usePaletteOpen();
   const [query, setQuery] = useState('');
   const pages = useStore((s) => s.pages);
   const group = usePaletteActionGroup();
-  const [, navigate] = useLocation();
-  // an action that ran decides focus itself (Rename focuses the title), so
+  const [location, navigate] = useLocation();
+  const [edited, setEdited] = useState<FocusTarget | null>(null);
+  const editedId = edited?.blockId ?? null;
+  // a pick decides focus itself (Rename focuses the title, a page opens), so
   // closing must not hand it back to where it was before the palette
-  const ranAction = useRef(false);
+  const picked = useRef(false);
 
   useHotkey('Mod+K', () => {
     setQuery('');
+    if (!open) setEdited(editedBlock());
     setPaletteOpen(!open);
   });
 
@@ -43,21 +62,26 @@ export function CommandPalette() {
     if (!next) setQuery('');
   };
 
-  const go = (id: string) => {
+  const go = (path: string) => {
+    picked.current = true;
     onOpenChange(false);
-    navigate(`/p/${id}`);
+    navigate(path);
   };
 
   const run = (action: PaletteAction) => {
-    ranAction.current = true;
+    picked.current = true;
     onOpenChange(false);
     action.run();
   };
 
   const createAndGo = async () => {
     const page = await api.pageByTitle(query.trim());
-    go(page.id);
+    go(`/p/${page.id}`);
   };
+
+  // already zoomed into it: nothing to focus on
+  const zoomId =
+    editedId !== null && location !== `/b/${editedId}` ? editedId : null;
 
   const trimmed = query.trim();
   const showCreate =
@@ -69,8 +93,14 @@ export function CommandPalette() {
       open={open}
       onOpenChange={onOpenChange}
       onCloseAutoFocus={(event) => {
-        if (ranAction.current) event.preventDefault();
-        ranAction.current = false;
+        if (picked.current) event.preventDefault();
+        else if (edited && useStore.getState().blocks[edited.blockId]) {
+          // the editor unmounted when the palette took focus: remount it
+          event.preventDefault();
+          useStore.getState().setFocus(edited);
+        }
+        picked.current = false;
+        setEdited(null);
       }}
       title="Search pages"
       description="Run an action for this view, or search pages by title or create a new one"
@@ -85,6 +115,18 @@ export function CommandPalette() {
       />
       <CommandList>
         <CommandEmpty>No results.</CommandEmpty>
+        {zoomId !== null && (
+          <CommandGroup heading="Block">
+            <CommandItem
+              value="action:focus-block"
+              keywords={['Focus on block', 'zoom']}
+              onSelect={() => go(`/b/${zoomId}`)}
+            >
+              <Focus className="text-muted-foreground" />
+              <span className="truncate">Focus on block</span>
+            </CommandItem>
+          </CommandGroup>
+        )}
         {group && (
           <CommandGroup heading={group.heading}>
             {group.actions.map((action) => (
@@ -100,12 +142,12 @@ export function CommandPalette() {
             ))}
           </CommandGroup>
         )}
-        <CommandGroup heading={group ? 'Pages' : undefined}>
+        <CommandGroup heading={group || zoomId !== null ? 'Pages' : undefined}>
           {pages.map((page) => (
             <CommandItem
               key={page.id}
               value={page.title}
-              onSelect={() => go(page.id)}
+              onSelect={() => go(`/p/${page.id}`)}
             >
               <FileText className="text-muted-foreground" />
               <span className="truncate">{page.title}</span>

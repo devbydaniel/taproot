@@ -12,7 +12,7 @@ import {
 } from '@taproot/shared';
 import { create } from 'zustand';
 
-interface FocusTarget {
+export interface FocusTarget {
   blockId: string;
   /** character offset in the raw text, or 'start' / 'end' */
   cursor: number | 'start' | 'end';
