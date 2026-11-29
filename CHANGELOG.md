@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.25.0](https://github.com/devbydaniel/taproot/compare/taproot-v0.24.0...taproot-v0.25.0) (2026-11-29)
+
+
+### Features
+
+* keep triaged tasks in the inbox until leaving the tasks view ([cce7109](https://github.com/devbydaniel/taproot/commit/cce7109b02288369492673e8d28ea766839f5fbe))
+* paginate the pages view ([76fab21](https://github.com/devbydaniel/taproot/commit/76fab2129c5d23300cd44d98283a975143006ac2))
+* show running chats and unread replies in the sidebar and chat header ([ad1257d](https://github.com/devbydaniel/taproot/commit/ad1257d6d3db28460ef0273a7c8fecee026a94a9))
+
+
+### Bug Fixes
+
+* **deps:** hoist React 19 to the root instead of React 18 ([25a1e8b](https://github.com/devbydaniel/taproot/commit/25a1e8bafd6cf4011528076312612810efe3c1a2))
+* give chats accurate relative times ([b470014](https://github.com/devbydaniel/taproot/commit/b4700147bc78893babe5d0f28978f2b25d09ab83))
+
 ## [0.24.0](https://github.com/devbydaniel/taproot/compare/taproot-v0.23.1...taproot-v0.24.0) (2026-11-29)
 
 
