@@ -60,6 +60,12 @@ export function TasksView() {
   const [, navigate] = useLocation();
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [picker, setPicker] = useState<PickerKind | null>(null);
+  // every task that has been in the inbox during this visit stays there, so
+  // a page link and a date can both be added before it moves on; leaving the
+  // view unmounts it and the next visit buckets everything afresh
+  const [keptInInbox, setKeptInInbox] = useState<ReadonlySet<string>>(
+    () => new Set(),
+  );
 
   useEffect(() => {
     let cancelled = false;
@@ -77,22 +83,41 @@ export function TasksView() {
   // the row between sections immediately; the fetch only controls membership
   const buckets = useMemo(() => {
     if (!items) return null;
+    const triaged = new Set<string>();
     const live = items.flatMap((item) => {
       const block = blocks[item.block.id];
-      return block
-        ? [
-            {
-              ...item,
-              block,
-              dueDate: taskDueDate(block.text),
-              hasPageLink: taskHasPageLink(block.text),
-              time: taskTime(block.text),
-            },
-          ]
-        : [];
+      if (!block) return [];
+      const dueDate = taskDueDate(block.text);
+      const hasPageLink = taskHasPageLink(block.text);
+      const kept =
+        keptInInbox.has(block.id) && (dueDate !== null || hasPageLink);
+      if (kept) triaged.add(block.id);
+      return [
+        {
+          ...item,
+          block,
+          // a kept task buckets as untriaged so it holds its inbox slot; the
+          // row renders from block text, so its new date and link still show
+          dueDate: kept ? null : dueDate,
+          hasPageLink: kept ? false : hasPageLink,
+          time: taskTime(block.text),
+        },
+      ];
     });
-    return bucketTasks(live, todayTitle());
-  }, [items, blocks]);
+    return { ...bucketTasks(live, todayTitle()), triaged };
+  }, [items, blocks, keptInInbox]);
+
+  // tasks join the kept set the first time they show up in the inbox
+  useEffect(() => {
+    if (!buckets) return;
+    const fresh = buckets.inbox.filter(
+      (item) => !keptInInbox.has(item.block.id),
+    );
+    if (fresh.length === 0) return;
+    setKeptInInbox(
+      new Set([...keptInInbox, ...fresh.map((item) => item.block.id)]),
+    );
+  }, [buckets, keptInInbox]);
 
   // flat render order across all sections; the keyboard cursor walks this list
   const orderedIds = useMemo(
@@ -217,6 +242,7 @@ export function TasksView() {
             title="Inbox"
             items={buckets.inbox}
             selection={selection}
+            triaged={buckets.triaged}
             showAge
           />
           <TaskSection
@@ -240,10 +266,12 @@ export function TasksView() {
 function SectionHeading({
   title,
   count,
+  triagedCount = 0,
   alert = false,
 }: {
   title: string;
   count: number;
+  triagedCount?: number;
   alert?: boolean;
 }) {
   return (
@@ -254,7 +282,10 @@ function SectionHeading({
       )}
     >
       {title}
-      <span className="ml-2 font-normal">{count}</span>
+      <span className="ml-2 font-normal">
+        {count}
+        {triagedCount > 0 && ` · ${triagedCount} triaged`}
+      </span>
     </h2>
   );
 }
@@ -263,25 +294,35 @@ function TaskSection({
   title,
   items,
   selection,
+  triaged,
   showAge = false,
   alert = false,
 }: {
   title: string;
   items: TaskListItem[];
   selection: Selection;
+  /** rows already given a date or page, kept in place until the next visit */
+  triaged?: ReadonlySet<string>;
   showAge?: boolean;
   alert?: boolean;
 }) {
   if (items.length === 0) return null;
+  const triagedCount = triaged?.size ?? 0;
   return (
     <section className="mb-8">
-      <SectionHeading title={title} count={items.length} alert={alert} />
+      <SectionHeading
+        title={title}
+        count={items.length - triagedCount}
+        triagedCount={triagedCount}
+        alert={alert}
+      />
       {items.map((item) => (
         <TaskRow
           key={item.block.id}
           item={item}
           selection={selection}
           showAge={showAge}
+          triaged={triaged?.has(item.block.id) ?? false}
         />
       ))}
     </section>
@@ -362,10 +403,12 @@ function TaskRow({
   item,
   selection,
   showAge,
+  triaged = false,
 }: {
   item: TaskListItem;
   selection: Selection;
   showAge: boolean;
+  triaged?: boolean;
 }) {
   const id = item.block.id;
   const selected = selection.selectedId === id;
@@ -399,7 +442,9 @@ function TaskRow({
             blockId={id}
             ctx={{ pageId: item.block.pageId, rootParentId: null }}
           />
-          <div className="min-w-0 flex-1 leading-6">
+          <div
+            className={cn('min-w-0 flex-1 leading-6', triaged && 'opacity-60')}
+          >
             <BlockContent block={item.block} />
             {age && (
               <span
