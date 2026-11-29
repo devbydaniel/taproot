@@ -1,5 +1,5 @@
 import { Draggable } from '@fullcalendar/interaction';
-import { findRecurrence, taskDueDate, type Block } from '@taproot/shared';
+import { findRecurrence, type Block } from '@taproot/shared';
 import { Repeat } from 'lucide-react';
 import { useEffect, useRef, type ReactNode } from 'react';
 import { AssignedReferenceFilter } from '@/components/AssignedReferenceFilter';
@@ -12,10 +12,11 @@ import { cn } from '@/lib/utils';
 export const SIDEBAR_TASK_ATTR = 'data-calendar-task';
 
 /**
- * Open tasks next to the calendar, filtered by assigned reference. A task is
- * scheduled by dragging it onto a slot (`draggable`, pointer devices) or by
- * picking it here and then clicking/tapping a slot — the calendar view owns
- * both landings. Dated tasks are listed too, so they can be moved the same way.
+ * The unscheduled NEXT tasks next to the calendar, filtered by assigned
+ * reference. A task is scheduled by dragging it onto a slot (`draggable`,
+ * pointer devices) or by picking it here and then clicking/tapping a slot —
+ * the calendar view owns both landings. Once dated it leaves the list; dated
+ * tasks move on the calendar itself.
  */
 export function CalendarTaskSidebar({
   tasks,
@@ -56,8 +57,6 @@ export function CalendarTaskSidebar({
     return () => dragging.destroy();
   }, [draggable]);
 
-  const unscheduled = tasks.filter((block) => !taskDueDate(block.text));
-  const scheduled = tasks.filter((block) => taskDueDate(block.text));
   const selection =
     selectedTitles.size === 0 ? 'All' : [...selectedTitles].join(', ');
 
@@ -65,7 +64,7 @@ export function CalendarTaskSidebar({
     <div className="flex h-full min-h-0 flex-col">
       <div className="flex items-center gap-2 px-3 pt-1 pb-2">
         <h2 className="shrink-0 text-sm font-semibold tracking-wide text-muted-foreground uppercase">
-          Tasks
+          Next
           <span className="ml-2 font-normal">{tasks.length}</span>
         </h2>
         <span
@@ -90,62 +89,22 @@ export function CalendarTaskSidebar({
         {tasks.length === 0 ? (
           <p className="px-2 text-sm text-muted-foreground">
             {selectedTitles.size === 0
-              ? 'No open tasks.'
+              ? 'No unscheduled NEXT tasks.'
               : 'No tasks match this filter.'}
           </p>
         ) : (
-          <>
-            <TaskGroup
-              title="Unscheduled"
-              tasks={unscheduled}
+          tasks.map((block) => (
+            <TaskRow
+              key={block.id}
+              block={block}
               draggable={draggable}
-              pickedId={pickedId}
+              picked={block.id === pickedId}
               onPick={onPick}
             />
-            <TaskGroup
-              title="Scheduled"
-              tasks={scheduled}
-              draggable={draggable}
-              pickedId={pickedId}
-              onPick={onPick}
-            />
-          </>
+          ))
         )}
       </div>
     </div>
-  );
-}
-
-function TaskGroup({
-  title,
-  tasks,
-  draggable,
-  pickedId,
-  onPick,
-}: {
-  title: string;
-  tasks: Block[];
-  draggable: boolean;
-  pickedId: string | null;
-  onPick: (id: string) => void;
-}) {
-  if (tasks.length === 0) return null;
-  return (
-    <section className="mb-3">
-      <h3 className="mb-1 px-2 text-xs font-medium text-muted-foreground">
-        {title}
-        <span className="ml-1.5 font-normal">{tasks.length}</span>
-      </h3>
-      {tasks.map((block) => (
-        <TaskRow
-          key={block.id}
-          block={block}
-          draggable={draggable}
-          picked={block.id === pickedId}
-          onPick={onPick}
-        />
-      ))}
-    </section>
   );
 }
 
@@ -162,14 +121,6 @@ function TaskRow({
 }) {
   const label = taskLabel(block.text) || 'Untitled task';
   const recurring = findRecurrence(block.text) !== null;
-  // Dated tasks show the pill below the title so the title keeps the row's
-  // width; undated ones keep the small schedule button on the right.
-  const dated = taskDueDate(block.text) !== null;
-  const pill = (
-    <OwnClicks>
-      <TaskDatePill block={block} />
-    </OwnClicks>
-  );
   return (
     <div
       {...{ [SIDEBAR_TASK_ATTR]: block.id }}
@@ -206,9 +157,10 @@ function TaskRow({
           />
         )}
         {label}
-        {dated && <div className="flex pb-0.5">{pill}</div>}
       </div>
-      {!dated && pill}
+      <OwnClicks>
+        <TaskDatePill block={block} />
+      </OwnClicks>
     </div>
   );
 }

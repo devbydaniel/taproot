@@ -1,6 +1,8 @@
 import {
   buildPinTree,
+  CLOSED_TASK_STATES,
   isDailyTitle,
+  OPEN_TASK_STATES,
   suggestDailyTitles,
   todayTitle,
   type Block,
@@ -28,6 +30,7 @@ import {
   type AgentRefGroup,
   type AgentSearchPayload,
   type AgentTaskGroup,
+  type AgentTaskStateFilter,
   type AgentWrite,
   type PageTarget,
 } from './agentSchemas.js';
@@ -77,6 +80,14 @@ function toTrees(list: Block[], rootIds?: string[]): AgentBlockNode[] {
     ? rootIds.flatMap((id) => byId.get(id) ?? [])
     : (map.get(null) ?? []).slice().sort(byOrderKey);
   return roots.map(build);
+}
+
+/** The tasks.state condition for a page-tasks filter; undefined matches all. */
+function taskStateCondition(state: AgentTaskStateFilter) {
+  if (state === 'all') return undefined;
+  if (state === 'open') return inArray(tasks.state, OPEN_TASK_STATES);
+  if (state === 'closed') return inArray(tasks.state, CLOSED_TASK_STATES);
+  return eq(tasks.state, state);
 }
 
 const toRefGroups = (groups: LinkedRefGroup[]): AgentRefGroup[] =>
@@ -177,7 +188,7 @@ export function agentOverview(
     store.db
       .select({ count: sql<number>`count(*)` })
       .from(tasks)
-      .where(eq(tasks.state, 'TODO'))
+      .where(inArray(tasks.state, OPEN_TASK_STATES))
       .get()?.count ?? 0;
   const allPages = listPages(store);
   return {
@@ -378,7 +389,7 @@ export function agentPageRefs(
 export function agentPageTasks(
   store: Store,
   target: PageTarget,
-  state: 'TODO' | 'DONE' | 'all' = 'TODO',
+  state: AgentTaskStateFilter = 'open',
   now: Date = new Date(),
 ): AgentPageTasksPayload | AgentFailure<400> {
   const title = resolveTargetTitle(target, now);
@@ -390,12 +401,7 @@ export function agentPageTasks(
     .from(refs)
     .innerJoin(tasks, eq(refs.blockId, tasks.blockId))
     .innerJoin(blocks, eq(refs.blockId, blocks.id))
-    .where(
-      and(
-        eq(refs.pageId, page.id),
-        state === 'all' ? undefined : eq(tasks.state, state),
-      ),
-    )
+    .where(and(eq(refs.pageId, page.id), taskStateCondition(state)))
     .all()
     .map((row) => row.block);
   return {

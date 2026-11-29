@@ -1,35 +1,22 @@
 import { parseTask, type Block } from '@taproot/shared';
-import { Check } from 'lucide-react';
-import { toggleTaskCheckbox } from '@/actions';
 import { cn } from '@/lib/utils';
 import { StaticText } from './StaticText';
+import { TaskStateChip } from './TaskStateChip';
 
-/** Static (non-editing) block content, task-aware: TODO/DONE markers render as a checkbox. */
+/** Static (non-editing) block content, task-aware: the task marker renders as a state chip. */
 export function BlockContent({ block }: { block: Block }) {
   const task = parseTask(block.text);
   if (!task) return <StaticText text={block.text} />;
 
-  const done = task.state === 'DONE';
   return (
     <>
-      <button
-        onClick={(event) => {
-          event.stopPropagation();
-          toggleTaskCheckbox(block.id);
-        }}
-        title={done ? 'Reopen task' : 'Complete task'}
-        className={cn(
-          'mr-1.5 inline-flex h-[15px] w-[15px] translate-y-[2px] items-center justify-center rounded-[4px] border transition-colors',
-          done
-            ? 'border-transparent bg-primary text-primary-foreground'
-            : 'border-muted-foreground/60 hover:border-primary',
-        )}
-      >
-        {done && <Check className="h-3 w-3" strokeWidth={3.5} />}
-      </button>
+      <TaskStateChip blockId={block.id} state={task.state} />
       <StaticText
         text={task.rest}
-        className={cn(done && 'text-muted-foreground line-through')}
+        className={cn(
+          task.state === 'DONE' && 'text-muted-foreground line-through',
+          task.state === 'DROP' && 'text-muted-foreground',
+        )}
       />
     </>
   );

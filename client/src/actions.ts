@@ -3,11 +3,13 @@ import {
   assignTaskPage,
   CHAT_USER_MESSAGE_MAX,
   chatTitleFromMessage,
+  isOpenTaskState,
   parseTask,
   rescheduleTask as rescheduleTaskText,
   scheduleTask as scheduleTaskText,
   withTaskState,
   type Op,
+  type TaskState,
   type TaskTime,
 } from '@taproot/shared';
 import { generateKeyBetween } from 'fractional-indexing';
@@ -82,22 +84,30 @@ document.addEventListener('visibilitychange', () => {
 });
 
 /**
- * Checkbox click: flip TODO ↔ DONE (only defined for blocks that are tasks).
- * Completing a recurring task (<every ...>) also spawns the next instance as
- * the following sibling, its date link advanced. Only the checkbox recurs —
- * Mod-Enter cycling stays a plain text edit, so accidental cycles don't
- * multiply tasks. Un-toggling DONE does not retract a spawned instance.
- * Returns the spawned instance's id (null when none), so views whose task
- * membership comes from a fetch can show it before the next refetch.
+ * State-menu pick: set the task marker (null removes it). Closing an open
+ * recurring task (<every ...>) — DONE or DROP — also spawns the next instance
+ * as the following sibling, its date link advanced and its open state kept.
+ * Only the state menu and checkbox recur — Mod-Enter cycling stays a plain
+ * text edit, so accidental cycles don't multiply tasks. Reopening does not
+ * retract a spawned instance. Returns the spawned instance's id (null when
+ * none), so views whose task membership comes from a fetch can show it
+ * before the next refetch.
  */
-export function toggleTaskCheckbox(blockId: string): string | null {
+export function setTaskState(
+  blockId: string,
+  state: TaskState | null,
+): string | null {
   const { blocks } = useStore.getState();
   const block = blocks[blockId];
   if (!block) return null;
   const parsed = parseTask(block.text);
-  if (!parsed) return null;
-  const completing = parsed.state === 'TODO';
-  const text = withTaskState(block.text, completing ? 'DONE' : 'TODO');
+  if (parsed?.state === state) return null;
+  const completing =
+    parsed !== null &&
+    isOpenTaskState(parsed.state) &&
+    state !== null &&
+    !isOpenTaskState(state);
+  const text = withTaskState(block.text, state);
   flushText();
   const ops: Op[] = [{ type: 'update_text', id: blockId, text }];
   const nextText = completing ? advanceRecurringTask(block.text) : null;
@@ -120,6 +130,17 @@ export function toggleTaskCheckbox(blockId: string): string | null {
   }
   dispatch(ops);
   return nextId;
+}
+
+/**
+ * Checkbox click and the Tasks-page X/D keys: complete an open task, reopen
+ * a closed one as TODO (only defined for blocks that are tasks).
+ */
+export function toggleTaskCheckbox(blockId: string): string | null {
+  const block = useStore.getState().blocks[blockId];
+  const state = block ? parseTask(block.text)?.state : undefined;
+  if (state === undefined) return null;
+  return setTaskState(blockId, isOpenTaskState(state) ? 'DONE' : 'TODO');
 }
 
 /**

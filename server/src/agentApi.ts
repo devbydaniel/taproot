@@ -34,6 +34,7 @@ import {
   isFailure,
   moveRequestSchema,
   pageTargetSchema,
+  taskStateFilterSchema,
   taskStateRequestSchema,
   updateTextRequestSchema,
 } from './agentSchemas.js';
@@ -140,10 +141,7 @@ const pageQuerySchema = pageTargetSchema.extend({ since: sinceParam });
 const pageRefsQuerySchema = pageTargetSchema.extend({ since: sinceParam });
 
 const pageTasksQuerySchema = pageTargetSchema.extend({
-  state: z
-    .enum(['TODO', 'DONE', 'all'])
-    .optional()
-    .describe("Filter by task state (default 'TODO')"),
+  state: taskStateFilterSchema.optional(),
 });
 
 const routes = {
@@ -215,7 +213,8 @@ const routes = {
     method: 'get',
     path: '/tasks',
     operationId: 'listOpenTasks',
-    summary: 'All open TODO tasks across the graph, grouped by page',
+    summary:
+      'All open (TODO, NEXT, MAYB) tasks across the graph, grouped by page',
     responses: { 200: jsonResponse(agentTasksPayloadSchema, 'Open tasks') },
   }),
   journal: createRoute({

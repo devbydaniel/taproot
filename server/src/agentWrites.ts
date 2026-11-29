@@ -2,10 +2,12 @@ import {
   advanceRecurringTask,
   capChatMessage,
   chatStatusData,
+  isOpenTaskState,
   parseTask,
   withTaskState,
   type Block,
   type Op,
+  type TaskState,
 } from '@taproot/shared';
 import { eq } from 'drizzle-orm';
 import { generateKeyBetween, generateNKeysBetween } from 'fractional-indexing';
@@ -201,7 +203,7 @@ export function agentUpdateText(
 export function agentSetTaskState(
   store: Store,
   id: string,
-  state: 'TODO' | 'DONE' | 'none',
+  state: TaskState | 'none',
   now: Date = new Date(),
 ): AgentWrite<AgentTaskResult> | AgentFailure<404> {
   const block = getBlock(store, id);
@@ -209,12 +211,16 @@ export function agentSetTaskState(
   const text = withTaskState(block.text, state === 'none' ? null : state);
   const ops: Op[] = [{ type: 'update_text', id, text }];
 
-  // completing a recurring task spawns the next instance as the following
-  // sibling — mirrors toggleTaskCheckbox in the client, and only fires on a
-  // real TODO -> DONE transition so repeated DONE calls don't multiply tasks
+  // closing (DONE or DROP) a recurring task spawns the next instance as the
+  // following sibling — mirrors setTaskState in the client, and only fires
+  // on a real open -> closed transition so repeated calls don't multiply tasks
   let spawned: AgentTaskResult['spawned'] = null;
+  const before = parseTask(block.text)?.state;
   const completing =
-    state === 'DONE' && parseTask(block.text)?.state === 'TODO';
+    state !== 'none' &&
+    !isOpenTaskState(state) &&
+    before !== undefined &&
+    isOpenTaskState(before);
   const nextText = completing ? advanceRecurringTask(block.text, now) : null;
   if (nextText !== null) {
     const siblings = siblingRows(store, block.pageId, block.parentId);

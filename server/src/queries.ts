@@ -1,5 +1,8 @@
 import {
+  CLOSED_TASK_STATES,
   isDailyTitle,
+  OPEN_TASK_STATES,
+  parseTask,
   type CalendarEvent,
   type CalendarEventsPayload,
   type CalendarSyncStatus,
@@ -220,30 +223,30 @@ export function linkedRefGroups(
   return groupByPage(store, matching);
 }
 
-/** All open (TODO) tasks across the graph, grouped by page. */
+/** All open (TODO/NEXT/MAYB) tasks across the graph, grouped by page. */
 export function getTaskGroups(store: Store): LinkedRefGroup[] {
   const matching = store.db
     .select({ block: blocks })
     .from(tasks)
     .innerJoin(blocks, eq(tasks.blockId, blocks.id))
-    .where(eq(tasks.state, 'TODO'))
+    .where(inArray(tasks.state, OPEN_TASK_STATES))
     .all()
     .map((row) => row.block);
   return groupByPage(store, matching);
 }
 
 /**
- * All open (TODO) tasks, flat, with due-date/page-link facts derived from
- * block text, plus their deduplicated subtrees for expandable rows.
- * Date-dependent bucketing is the client's job — "today" is the client's
- * today.
+ * All open (TODO/NEXT/MAYB) tasks, flat, with state/due-date/page-link facts
+ * derived from block text, plus their deduplicated subtrees for expandable
+ * rows. Date-dependent bucketing is the client's job — "today" is the
+ * client's today.
  */
 export function getTaskList(store: Store): TasksPayload {
   const open = store.db
     .select({ block: blocks })
     .from(tasks)
     .innerJoin(blocks, eq(tasks.blockId, blocks.id))
-    .where(eq(tasks.state, 'TODO'))
+    .where(inArray(tasks.state, OPEN_TASK_STATES))
     .all()
     .map((row) => row.block);
   const pageIds = [...new Set(open.map((block) => block.pageId))];
@@ -293,10 +296,12 @@ function taskListItems(
 ): TaskListItem[] {
   return taskBlocks.flatMap((block) => {
     const page = pageById.get(block.pageId);
-    if (!page) return [];
+    const task = parseTask(block.text);
+    if (!page || !task) return [];
     return [
       {
         block,
+        state: task.state,
         page,
         dueDate: taskDueDate(block.text),
         hasPageLink: taskHasPageLink(block.text),
@@ -307,7 +312,7 @@ function taskListItems(
 }
 
 /**
- * Completed (DONE) tasks whose due date falls in the daily titles
+ * Closed (DONE/DROP) tasks whose due date falls in the daily titles
  * [start, end), for the calendar. The date link is a page reference, so the
  * refs index finds the candidates; the due-date rule (first daily link)
  * decides, since a task can link several dates.
@@ -324,7 +329,7 @@ export function getDoneTasks(
     .innerJoin(pages, eq(refs.pageId, pages.id))
     .where(
       and(
-        eq(tasks.state, 'DONE'),
+        inArray(tasks.state, CLOSED_TASK_STATES),
         gte(pages.title, range.start),
         lt(pages.title, range.end),
       ),

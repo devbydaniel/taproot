@@ -3,7 +3,8 @@ import {
   dailyDisplayLabel,
   daysUntilWeekday,
   isDailyTitle,
-  parseDailyTitle,
+  isOpenTaskState,
+  parseTask,
   shiftDailyTitle,
   taskDueDate,
   taskHasPageLink,
@@ -14,16 +15,25 @@ import {
 import { useHotkey } from '@tanstack/react-hotkeys';
 import { FileText, FolderInput, Plus } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Link, useLocation } from 'wouter';
+import { Link, useLocation, useSearchParams } from 'wouter';
 import {
   assignTaskToPage,
   rescheduleTask,
+  setTaskState,
   toggleTaskCheckbox,
 } from '@/actions';
 import { BlockContent } from '@/components/BlockContent';
 import { BulletLink } from '@/components/Bullet';
 import { PageShell } from '@/components/layout/PageShell';
 import { TaskDatePill } from '@/components/TaskDatePill';
+import {
+  dateGroups,
+  DEFAULT_TAB,
+  EMPTY_TAB,
+  TabBar,
+  TABS,
+  type TabId,
+} from '@/components/TaskTabs';
 import { Button } from '@/components/ui/button';
 import {
   Command,
@@ -60,9 +70,19 @@ export function TasksView() {
   const [, navigate] = useLocation();
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [picker, setPicker] = useState<PickerKind | null>(null);
+  // the active tab lives in the URL (?tab=next), so reloads and links keep it
+  const [searchParams, setSearchParams] = useSearchParams();
+  const tab =
+    TABS.find((option) => option.id === searchParams.get('tab'))?.id ??
+    DEFAULT_TAB;
+  const selectTab = (id: TabId) => {
+    setSelectedId(null);
+    setPicker(null);
+    setSearchParams(id === DEFAULT_TAB ? {} : { tab: id }, { replace: true });
+  };
   // every task that has been in the inbox during this visit stays there, so
-  // a page link and a date can both be added before it moves on; leaving the
-  // view unmounts it and the next visit buckets everything afresh
+  // a page link, a date and a state can all be set before it moves on;
+  // leaving the view unmounts it and the next visit buckets everything afresh
   const [keptInInbox, setKeptInInbox] = useState<ReadonlySet<string>>(
     () => new Set(),
   );
@@ -79,25 +99,33 @@ export function TasksView() {
     };
   }, [remoteEpoch]);
 
-  // re-derive date/link facts from the live store copy so a reschedule moves
-  // the row between sections immediately; the fetch only controls membership
+  // re-derive state/date/link facts from the live store copy so a reschedule
+  // or a state change moves the row between tabs immediately; the fetch only
+  // controls membership. A completed task keeps the open state it was
+  // fetched with, so it stays in place, struck through, until the refetch.
   const buckets = useMemo(() => {
     if (!items) return null;
     const triaged = new Set<string>();
     const live = items.flatMap((item) => {
       const block = blocks[item.block.id];
       if (!block) return [];
+      const liveState = parseTask(block.text)?.state;
+      const state =
+        liveState && isOpenTaskState(liveState) ? liveState : item.state;
       const dueDate = taskDueDate(block.text);
       const hasPageLink = taskHasPageLink(block.text);
       const kept =
-        keptInInbox.has(block.id) && (dueDate !== null || hasPageLink);
+        keptInInbox.has(block.id) &&
+        (dueDate !== null || hasPageLink || state !== 'TODO');
       if (kept) triaged.add(block.id);
       return [
         {
           ...item,
           block,
           // a kept task buckets as untriaged so it holds its inbox slot; the
-          // row renders from block text, so its new date and link still show
+          // row renders from block text, so its new state, date and link
+          // still show
+          state: kept ? 'TODO' : state,
           dueDate: kept ? null : dueDate,
           hasPageLink: kept ? false : hasPageLink,
           time: taskTime(block.text),
@@ -119,18 +147,10 @@ export function TasksView() {
     );
   }, [buckets, keptInInbox]);
 
-  // flat render order across all sections; the keyboard cursor walks this list
+  // the active tab's rows in render order; the keyboard cursor walks them
   const orderedIds = useMemo(
-    () =>
-      buckets
-        ? [
-            ...buckets.inbox,
-            ...buckets.overdue,
-            ...buckets.today,
-            ...buckets.upcoming,
-          ].map((item) => item.block.id)
-        : [],
-    [buckets],
+    () => (buckets ? buckets[tab].map((item) => item.block.id) : []),
+    [buckets, tab],
   );
 
   // auto-advance: when the selected row leaves the list (assigned away,
@@ -202,6 +222,22 @@ export function TasksView() {
   useHotkey('X', withSelected(toggleTaskCheckbox), idle);
   useHotkey('D', withSelected(toggleTaskCheckbox), idle);
   useHotkey(
+    'N',
+    withSelected((id) => setTaskState(id, 'NEXT')),
+    idle,
+  );
+  useHotkey(
+    'M',
+    withSelected((id) => setTaskState(id, 'MAYB')),
+    idle,
+  );
+  useHotkey('1', () => selectTab('inbox'), idle);
+  useHotkey('2', () => selectTab('overdue'), idle);
+  useHotkey('3', () => selectTab('today'), idle);
+  useHotkey('4', () => selectTab('next'), idle);
+  useHotkey('5', () => selectTab('upcoming'), idle);
+  useHotkey('6', () => selectTab('maybe'), idle);
+  useHotkey(
     'Enter',
     withSelected((id) => navigate(`/b/${id}`)),
     idle,
@@ -224,173 +260,72 @@ export function TasksView() {
   };
 
   if (!buckets) return null;
-  const count = orderedIds.length;
+  const counts = Object.fromEntries(
+    TABS.map(({ id }) => [
+      id,
+      buckets[id].length - (id === 'inbox' ? buckets.triaged.size : 0),
+    ]),
+  ) as Record<TabId, number>;
+  const count = TABS.reduce((sum, { id }) => sum + buckets[id].length, 0);
+  const rows = buckets[tab];
 
   return (
     <PageShell crumbs={[{ label: 'Tasks' }]}>
-      <p className="mb-6 text-sm text-muted-foreground">
+      <p className="mb-4 text-sm text-muted-foreground">
         {count} open {count === 1 ? 'task' : 'tasks'}
+        {tab === 'inbox' &&
+          buckets.triaged.size > 0 &&
+          ` · ${buckets.triaged.size} triaged`}
       </p>
-      {count === 0 ? (
+      <TabBar active={tab} counts={counts} onSelect={selectTab} />
+      {rows.length === 0 ? (
         <p className="text-sm text-muted-foreground">
-          Nothing open. Start a bullet with “TODO ” anywhere and it will show up
-          here.
+          {count === 0
+            ? 'Nothing open. Start a bullet with “TODO ” anywhere and it will show up here.'
+            : EMPTY_TAB[tab]}
         </p>
+      ) : tab === 'upcoming' || tab === 'maybe' ? (
+        dateGroups(rows, todayTitle()).map((group) => (
+          <section key={group.key} className="mb-4">
+            <h3 className="mb-1 text-xs font-medium text-muted-foreground">
+              {group.label}
+            </h3>
+            <TaskRows items={group.items} selection={selection} />
+          </section>
+        ))
       ) : (
-        <>
-          <TaskSection
-            title="Inbox"
-            items={buckets.inbox}
-            selection={selection}
-            triaged={buckets.triaged}
-            showAge
-          />
-          <TaskSection
-            title="Overdue"
-            items={buckets.overdue}
-            selection={selection}
-            alert
-          />
-          <TaskSection
-            title="Today"
-            items={buckets.today}
-            selection={selection}
-          />
-          <UpcomingSection items={buckets.upcoming} selection={selection} />
-        </>
+        <TaskRows
+          items={rows}
+          selection={selection}
+          triaged={tab === 'inbox' ? buckets.triaged : undefined}
+          showAge={tab === 'inbox' || tab === 'next'}
+        />
       )}
     </PageShell>
   );
 }
 
-function SectionHeading({
-  title,
-  count,
-  triagedCount = 0,
-  alert = false,
-}: {
-  title: string;
-  count: number;
-  triagedCount?: number;
-  alert?: boolean;
-}) {
-  return (
-    <h2
-      className={cn(
-        'mb-2 text-sm font-semibold tracking-wide uppercase',
-        alert ? 'text-destructive' : 'text-muted-foreground',
-      )}
-    >
-      {title}
-      <span className="ml-2 font-normal">
-        {count}
-        {triagedCount > 0 && ` · ${triagedCount} triaged`}
-      </span>
-    </h2>
-  );
-}
-
-function TaskSection({
-  title,
+function TaskRows({
   items,
   selection,
   triaged,
   showAge = false,
-  alert = false,
 }: {
-  title: string;
   items: TaskListItem[];
   selection: Selection;
-  /** rows already given a date or page, kept in place until the next visit */
+  /** rows already triaged in the inbox, kept in place until the next visit */
   triaged?: ReadonlySet<string>;
   showAge?: boolean;
-  alert?: boolean;
 }) {
-  if (items.length === 0) return null;
-  const triagedCount = triaged?.size ?? 0;
-  return (
-    <section className="mb-8">
-      <SectionHeading
-        title={title}
-        count={items.length - triagedCount}
-        triagedCount={triagedCount}
-        alert={alert}
-      />
-      {items.map((item) => (
-        <TaskRow
-          key={item.block.id}
-          item={item}
-          selection={selection}
-          showAge={showAge}
-          triaged={triaged?.has(item.block.id) ?? false}
-        />
-      ))}
-    </section>
-  );
-}
-
-/** "September" (year appended when it differs from the current one). */
-function monthLabel(dueDate: string): string {
-  const date = parseDailyTitle(dueDate)!;
-  return date.toLocaleDateString('en-US', {
-    month: 'long',
-    ...(date.getFullYear() !== new Date().getFullYear() && {
-      year: 'numeric',
-    }),
-  });
-}
-
-/** Upcoming, pre-sorted by date: one group per day for a week, then by month. */
-function upcomingGroups(items: TaskListItem[], today: string) {
-  const horizon = shiftDailyTitle(today, 7)!;
-  const groups: { key: string; label: string; items: TaskListItem[] }[] = [];
-  for (const item of items) {
-    const date = item.dueDate!;
-    const byDay = date <= horizon;
-    const key = byDay ? date : date.slice(0, 7);
-    const last = groups[groups.length - 1];
-    if (last && last.key === key) {
-      last.items.push(item);
-    } else {
-      groups.push({
-        key,
-        label: byDay ? dailyDisplayLabel(date)! : monthLabel(date),
-        items: [item],
-      });
-    }
-  }
-  return groups;
-}
-
-function UpcomingSection({
-  items,
-  selection,
-}: {
-  items: TaskListItem[];
-  selection: Selection;
-}) {
-  if (items.length === 0) return null;
-  const groups = upcomingGroups(items, todayTitle());
-  return (
-    <section className="mb-8">
-      <SectionHeading title="Upcoming" count={items.length} />
-      {groups.map((group) => (
-        <div key={group.key} className="mb-4">
-          <h3 className="mb-1 text-xs font-medium text-muted-foreground">
-            {group.label}
-          </h3>
-          {group.items.map((item) => (
-            <TaskRow
-              key={item.block.id}
-              item={item}
-              selection={selection}
-              showAge={false}
-            />
-          ))}
-        </div>
-      ))}
-    </section>
-  );
+  return items.map((item) => (
+    <TaskRow
+      key={item.block.id}
+      item={item}
+      selection={selection}
+      showAge={showAge}
+      triaged={triaged?.has(item.block.id) ?? false}
+    />
+  ));
 }
 
 function ageLabel(createdAt: number): string | null {

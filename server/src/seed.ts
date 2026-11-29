@@ -66,7 +66,7 @@ export function seedIfEmpty(store: Store) {
         text: 'Start a bullet with TODO to make it a task — all open tasks aggregate in the Tasks view.',
         children: [
           {
-            text: 'TODO Check this off — click the checkbox or press Cmd-Enter.',
+            text: 'TODO Check this off — click TODO to pick a state (NEXT, MAYB, DONE, DROP) or press Cmd-Enter.',
           },
         ],
       },

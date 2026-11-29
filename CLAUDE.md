@@ -1,6 +1,6 @@
 # Taproot
 
-Self-hosted fractal outliner (Roam-style): pages of nested blocks, `[[wikilinks]]` with linked references, TODO/DONE tasks, a daily-notes journal. TypeScript npm-workspaces monorepo.
+Self-hosted fractal outliner (Roam-style): pages of nested blocks, `[[wikilinks]]` with linked references, tasks (TODO/NEXT/MAYB open, DONE/DROP closed), a daily-notes journal. TypeScript npm-workspaces monorepo.
 
 ## Commands
 
@@ -50,7 +50,7 @@ Flow: client applies ops optimistically (`client/src/actions.ts` → `dispatch`)
 
 1. **All writes go through `applyOps`** (`server/src/ops.ts`). Never INSERT/UPDATE tables from anywhere else (`chatOps.ts`/`pinFolderOps.ts` run inside `applyOp`; `chatDispatch.ts`, `agent.ts`/`agentWrites.ts` and `seed.ts` call `applyOps` — not exceptions). Two documented exceptions: `reindexTasks`, and `calendarSync.ts`, the only writer of `calendar_events`/`calendar_sync` — an external cache of Google data, not user content. Store only the fields already in `calendar_events` (no descriptions, no attendees).
 2. **`refs` and `tasks` are derived state**, recomputed from block text on every create/update and rebuilt at startup by `reindexTasks`. Never written from `queries.ts`, never hand-edited. Block text is the source of truth.
-3. **Wikilink syntax lives only in `shared/src/wikilinks.ts`**; task-marker syntax only in `shared/src/tasks.ts` (a block is a task iff its text starts with `TODO `/`DONE `). Referenced pages are auto-created (`ensurePage`).
+3. **Wikilink syntax lives only in `shared/src/wikilinks.ts`**; task-marker syntax only in `shared/src/tasks.ts` (a block is a task iff its text starts with one of `TASK_STATES` — `TODO`, `NEXT`, `MAYB`, `DONE`, `DROP` — and a space; open vs. closed via `isOpenTaskState`). Referenced pages are auto-created (`ensurePage`).
 4. **`shared/` stays pure** — importing Node or server modules there breaks the client.
 5. **Routes contain no logic**: parse/validate → call one server-module function → serialize (and broadcast the ops it returns).
 6. **Server functions take `store: Store` as the first argument**; tests use `createStore(':memory:')`.

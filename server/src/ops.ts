@@ -1,5 +1,7 @@
 import {
   extractPageReferences,
+  CLOSED_TASK_STATES,
+  isOpenTaskState,
   isPageOp,
   isPinFolderOp,
   parseTask,
@@ -53,7 +55,21 @@ function updateRefs(store: Store, blockId: string, text: string) {
   }
 }
 
-/** Re-derive the task index for one block from its TODO/DONE marker. */
+/**
+ * A closed task (DONE/DROP) keeps the time it was first closed, also across
+ * DONE ↔ DROP; an open one has none.
+ */
+function completedAtFor(
+  state: TaskState,
+  existing: { state: string; completedAt: number | null } | undefined,
+): number | null {
+  if (isOpenTaskState(state)) return null;
+  const wasClosed =
+    existing !== undefined && !isOpenTaskState(existing.state as TaskState);
+  return wasClosed ? existing.completedAt : Date.now();
+}
+
+/** Re-derive the task index for one block from its task marker. */
 function updateTaskIndex(store: Store, blockId: string, text: string) {
   const parsed = parseTask(text);
   if (!parsed) {
@@ -65,12 +81,7 @@ function updateTaskIndex(store: Store, blockId: string, text: string) {
     .from(tasks)
     .where(eq(tasks.blockId, blockId))
     .get();
-  const completedAt =
-    parsed.state === 'DONE'
-      ? existing?.state === 'DONE'
-        ? existing.completedAt
-        : Date.now()
-      : null;
+  const completedAt = completedAtFor(parsed.state, existing);
   store.db
     .insert(tasks)
     .values({ blockId, state: parsed.state, completedAt })
@@ -148,12 +159,7 @@ function updateDerivedIndexes(store: Store, textBlocks: TextBlock[]) {
       {
         blockId: block.id,
         state: parsed.state,
-        completedAt:
-          parsed.state === 'DONE'
-            ? existing?.state === 'DONE'
-              ? existing.completedAt
-              : Date.now()
-            : null,
+        completedAt: completedAtFor(parsed.state, existing),
       },
     ];
   });
@@ -227,14 +233,15 @@ export function reindexTasks(store: Store) {
       if (!parsed.has(blockId)) deleteStale.run(blockId);
     }
 
+    const closed = CLOSED_TASK_STATES.map((state) => `'${state}'`).join(', ');
     const upsert = store.sqlite.prepare(`
       INSERT INTO tasks (block_id, state, completed_at)
       VALUES (@blockId, @state, @completedAt)
       ON CONFLICT(block_id) DO UPDATE SET
         state = excluded.state,
         completed_at = CASE
-          WHEN excluded.state != 'DONE' THEN NULL
-          WHEN tasks.state = 'DONE' THEN tasks.completed_at
+          WHEN excluded.state NOT IN (${closed}) THEN NULL
+          WHEN tasks.state IN (${closed}) THEN tasks.completed_at
           ELSE excluded.completed_at
         END
     `);
@@ -243,7 +250,7 @@ export function reindexTasks(store: Store) {
       upsert.run({
         blockId,
         state,
-        completedAt: state === 'DONE' ? now : null,
+        completedAt: isOpenTaskState(state) ? null : now,
       });
     }
   })();

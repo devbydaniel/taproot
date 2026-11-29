@@ -1,5 +1,10 @@
 import { z } from '@hono/zod-openapi';
-import { CHAT_ROLES, type BlockKind, type Op } from '@taproot/shared';
+import {
+  CHAT_ROLES,
+  TASK_STATES,
+  type BlockKind,
+  type Op,
+} from '@taproot/shared';
 
 // ---------------------------------------------------------------------------
 // Shapes of the agent API, defined once as zod schemas like the op shapes:
@@ -146,7 +151,9 @@ export const agentOverviewSchema = z
       .describe(
         'The pinned sidebar in display order; folders are one level deep',
       ),
-    openTasks: z.number().describe('Number of open TODO blocks in the graph'),
+    openTasks: z
+      .number()
+      .describe('Number of open (TODO, NEXT, MAYB) tasks in the graph'),
   })
   .openapi('Overview');
 export type AgentOverview = z.infer<typeof agentOverviewSchema>;
@@ -396,12 +403,19 @@ export const agentUpdateResultSchema = z
 export const taskStateRequestSchema = z
   .object({
     state: z
-      .enum(['TODO', 'DONE', 'none'])
+      .enum([...TASK_STATES, 'none'])
       .describe(
-        "'DONE' on an open recurring task (<every ...>) also creates the next instance; 'none' removes the task marker",
+        "TODO, NEXT, MAYB are open, DONE and DROP closed; closing an open recurring task (<every ...>) also creates the next instance; 'none' removes the task marker",
       ),
   })
   .openapi('TaskStateRequest');
+
+export const taskStateFilterSchema = z
+  .enum(['open', 'closed', 'all', ...TASK_STATES])
+  .describe(
+    "Filter by task state: 'open' (TODO, NEXT, MAYB; default), 'closed' (DONE, DROP), 'all', or one state",
+  );
+export type AgentTaskStateFilter = z.infer<typeof taskStateFilterSchema>;
 
 export const agentTaskResultSchema = z
   .object({

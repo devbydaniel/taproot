@@ -1,6 +1,7 @@
 import {
   bucketAgenda,
   dailyDisplayLabel,
+  isOpenTask,
   parseTask,
   taskDueDate,
   taskHasPageLink,
@@ -28,8 +29,9 @@ interface Chip {
 
 /**
  * Agenda card at the top of a daily page: overdue tasks (shown on the real
- * today only), tasks due on the displayed day, and open TODOs from the page's
- * own outline. Like PageTasks, membership is sticky while mounted: completing
+ * today only, never a MAYB), tasks due on the displayed day, and open tasks
+ * (TODO, NEXT, MAYB) from the page's own outline. Like PageTasks, membership
+ * is sticky while mounted: completing
  * a task strikes it through but keeps the row until the page is left. Each
  * block lives in exactly one section — the latest classification wins.
  */
@@ -83,6 +85,7 @@ export function DailyAgenda({
     return {
       ...item,
       block,
+      state: parseTask(block.text)?.state ?? item.state,
       dueDate: taskDueDate(block.text),
       hasPageLink: taskHasPageLink(block.text),
       time: taskTime(block.text),
@@ -190,9 +193,7 @@ function AgendaSection({
   origin?: string;
 }) {
   if (rows.length === 0) return null;
-  const openCount = rows.filter(
-    ({ block }) => parseTask(block.text)?.state === 'TODO',
-  ).length;
+  const openCount = rows.filter(({ block }) => isOpenTask(block.text)).length;
   return (
     <div className="mb-4 last:mb-0">
       <h2

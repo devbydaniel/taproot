@@ -4,6 +4,7 @@ import {
   bucketAgenda,
   bucketTasks,
   cycleTaskState,
+  isOpenTaskState,
   parseTask,
   findTimeToken,
   formatTimeToken,
@@ -30,6 +31,17 @@ describe('parseTask', () => {
     });
   });
 
+  it('parses the NEXT, MAYB and DROP markers', () => {
+    expect(parseTask('NEXT call Anna')?.state).toBe('NEXT');
+    expect(parseTask('MAYB learn Go')?.state).toBe('MAYB');
+    expect(parseTask('DROP old idea')).toEqual({
+      state: 'DROP',
+      rest: 'old idea',
+    });
+    expect(parseTask('NEXTx')).toBeNull();
+    expect(parseTask('Next step: x')).toBeNull();
+  });
+
   it('parses a bare marker with no text', () => {
     expect(parseTask('TODO')).toEqual({ state: 'TODO', rest: '' });
   });
@@ -52,6 +64,22 @@ describe('withTaskState / cycleTaskState', () => {
     expect(cycleTaskState('x')).toBe('TODO x');
     expect(cycleTaskState('TODO x')).toBe('DONE x');
     expect(cycleTaskState('DONE x')).toBe('x');
+  });
+
+  it('cycles NEXT and MAYB to DONE, DROP to plain', () => {
+    expect(cycleTaskState('NEXT x')).toBe('DONE x');
+    expect(cycleTaskState('MAYB x')).toBe('DONE x');
+    expect(cycleTaskState('DROP x')).toBe('x');
+  });
+});
+
+describe('isOpenTaskState', () => {
+  it('counts TODO, NEXT and MAYB as open, DONE and DROP as closed', () => {
+    expect(
+      ['TODO', 'NEXT', 'MAYB'].map((s) => isOpenTaskState(s as never)),
+    ).toEqual([true, true, true]);
+    expect(isOpenTaskState('DONE')).toBe(false);
+    expect(isOpenTaskState('DROP')).toBe(false);
   });
 });
 
@@ -380,6 +408,7 @@ describe('bucketTasks', () => {
         pinnedOrderKey: null,
         pinnedFolderId: null,
       },
+      state: parseTask(text)!.state,
       dueDate: taskDueDate(text),
       hasPageLink: taskHasPageLink(text),
       time: taskTime(text),
@@ -419,6 +448,44 @@ describe('bucketTasks', () => {
     expect(buckets.overdue).toHaveLength(0);
     expect(buckets.today).toHaveLength(0);
     expect(buckets.upcoming).toHaveLength(0);
+  });
+
+  it('puts undated NEXT in next and every MAYB in maybe, never overdue', () => {
+    const buckets = bucketTasks(
+      [
+        item('NEXT call [[Project]]'),
+        item('NEXT bare'),
+        item('NEXT dated [[2026-07-10]]'),
+        item('MAYB stale [[2026-07-01]]'),
+        item('MAYB someday'),
+      ],
+      TODAY,
+    );
+    expect(texts(buckets.next)).toEqual(['NEXT call [[Project]]', 'NEXT bare']);
+    expect(texts(buckets.overdue)).toEqual(['NEXT dated [[2026-07-10]]']);
+    expect(texts(buckets.maybe)).toEqual([
+      'MAYB stale [[2026-07-01]]',
+      'MAYB someday',
+    ]);
+    expect(buckets.inbox).toHaveLength(0);
+  });
+
+  it('sorts maybe by date, undated last by createdAt', () => {
+    const buckets = bucketTasks(
+      [
+        item('MAYB new', 2),
+        item('MAYB later [[2026-08-01]]', 0),
+        item('MAYB old', 1),
+        item('MAYB sooner [[2026-07-20]]', 3),
+      ],
+      TODAY,
+    );
+    expect(texts(buckets.maybe)).toEqual([
+      'MAYB sooner [[2026-07-20]]',
+      'MAYB later [[2026-08-01]]',
+      'MAYB old',
+      'MAYB new',
+    ]);
   });
 
   it('sorts overdue/upcoming by date then createdAt, inbox/today by createdAt', () => {
@@ -479,6 +546,7 @@ describe('bucketAgenda', () => {
         pinnedOrderKey: null,
         pinnedFolderId: null,
       },
+      state: parseTask(text)!.state,
       dueDate: taskDueDate(text),
       hasPageLink: taskHasPageLink(text),
       time: taskTime(text),
@@ -548,14 +616,38 @@ describe('bucketAgenda', () => {
     expect(blockTexts(buckets.onPage)).toEqual(['TODO plain']);
   });
 
-  it('excludes DONE and plain blocks from on-page tasks', () => {
+  it('excludes DONE, DROP and plain blocks from on-page tasks', () => {
     const buckets = bucketAgenda(
       [],
-      [blk('DONE finished'), blk('just a note'), blk('TODO open')],
+      [
+        blk('DONE finished'),
+        blk('DROP dropped'),
+        blk('just a note'),
+        blk('TODO open'),
+        blk('NEXT next'),
+        blk('MAYB maybe'),
+      ],
       TODAY,
       TODAY,
     );
-    expect(blockTexts(buckets.onPage)).toEqual(['TODO open']);
+    expect(blockTexts(buckets.onPage)).toEqual([
+      'TODO open',
+      'NEXT next',
+      'MAYB maybe',
+    ]);
+  });
+
+  it('shows a MAYB due this day but never as overdue', () => {
+    const buckets = bucketAgenda(
+      [item('MAYB stale [[2026-07-01]]'), item('MAYB today [[2026-07-12]]')],
+      [],
+      TODAY,
+      TODAY,
+    );
+    expect(buckets.overdue).toHaveLength(0);
+    expect(itemTexts(buckets.dueThisDay)).toEqual([
+      'MAYB today [[2026-07-12]]',
+    ]);
   });
 
   it('walks the page outline depth-first regardless of input order', () => {

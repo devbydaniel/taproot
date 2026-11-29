@@ -28,6 +28,8 @@
   --link: oklch(0.511 0.096 186.391);
   /* synced Google Calendar events (indigo), set apart from teal tasks */
   --calendar-google: oklch(0.511 0.262 276.966);
+  /* the DONE task-state chip (green), apart from the teal NEXT chip */
+  --task-done: oklch(0.527 0.154 150.069);
   --radius: 0.625rem;
   --sidebar: oklch(1 0 0);
   --sidebar-foreground: oklch(0.141 0.005 285.823);
@@ -64,6 +66,7 @@
   --ring: oklch(0.704 0.14 182.503);
   --link: oklch(0.777 0.152 181.912);
   --calendar-google: oklch(0.673 0.182 276.935);
+  --task-done: oklch(0.723 0.192 149.579);
   /* sidebar sits slightly lighter than the background for the inset look */
   --sidebar: oklch(0.18 0.012 287);
   --sidebar-foreground: oklch(0.985 0 0);
@@ -97,6 +100,7 @@
   --color-input: var(--input);
   --color-ring: var(--ring);
   --color-link: var(--link);
+  --color-task-done: var(--task-done);
   --color-sidebar: var(--sidebar);
   --color-sidebar-foreground: var(--sidebar-foreground);
   --color-sidebar-primary: var(--sidebar-primary);
@@ -279,6 +283,27 @@
 .taproot-calendar .fc .taproot-task-done {
   --fc-event-bg-color: var(--muted);
   --fc-event-border-color: var(--muted-foreground);
+}
+/* dropped tasks too, fainter and without the strike-through */
+.taproot-calendar .fc .taproot-task-dropped {
+  --fc-event-bg-color: var(--muted);
+  --fc-event-border-color: var(--border);
+  opacity: 0.7;
+}
+/* a MAYB is only a reminder to look again: no tint, dashed edge */
+.taproot-calendar .fc .taproot-task-maybe {
+  --fc-event-bg-color: var(--background);
+  --fc-event-border-color: var(--muted-foreground);
+  border-left-style: dashed;
+}
+/* an overdue task waits on today's all-day row with a red edge */
+.taproot-calendar .fc .taproot-task-overdue {
+  --fc-event-bg-color: color-mix(
+    in oklab,
+    var(--destructive) 10%,
+    var(--background)
+  );
+  --fc-event-border-color: var(--destructive);
 }
 /* while a sidebar task waits for its slot, clicks and taps go through the
    existing blocks to the slot underneath (a phone's day view is all blocks) */
