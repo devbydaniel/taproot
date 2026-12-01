@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.27.0](https://github.com/devbydaniel/taproot/compare/taproot-v0.26.0...taproot-v0.27.0) (2026-11-29)
+
+
+### Features
+
+* add a Monday-to-Friday work week view to the calendar ([c34a393](https://github.com/devbydaniel/taproot/commit/c34a3936d1488976ec3e215dbcb714d94b830192))
+* focus on the edited block from the command palette, and resume editing when it closes ([dbb6389](https://github.com/devbydaniel/taproot/commit/dbb63899dccdb3f421f711755012f3bd9ee1cfd3))
+* open the calendar on the work week and list it first ([11fae91](https://github.com/devbydaniel/taproot/commit/11fae91fe68301125972bc977da44f0934bf1af3))
+* per-view actions in the command palette, Mod+1–5 navigation and a search field on the pages list ([a08d190](https://github.com/devbydaniel/taproot/commit/a08d190be3821528aba725b55f9518f1cab94715))
+* show a calendar event's full title on hover ([3006dc8](https://github.com/devbydaniel/taproot/commit/3006dc83bfabbf7cbe69ec037cfb16ee8c23ee5b))
+* start a chat from the mobile block toolbar, and label its TODO button ([54e3ab4](https://github.com/devbydaniel/taproot/commit/54e3ab4a37c5e4b0624866a4bf1b545eec8d5503))
+* swap the chat send button for stop while the assistant works ([3aca5e1](https://github.com/devbydaniel/taproot/commit/3aca5e120ca13ed338f967b43040a20207ab17f0))
+
+
+### Bug Fixes
+
+* keep the checkbox icon on the mobile toolbar's TODO button ([9f58202](https://github.com/devbydaniel/taproot/commit/9f582026b089ff3b09e43fbc828bd1b564356f46))
+
 ## [0.26.0](https://github.com/devbydaniel/taproot/compare/taproot-v0.25.0...taproot-v0.26.0) (2026-11-29)
 
 
