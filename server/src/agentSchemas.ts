@@ -153,7 +153,7 @@ export const agentOverviewSchema = z
       ),
     openTasks: z
       .number()
-      .describe('Number of open (TODO, NEXT, MAYB) tasks in the graph'),
+      .describe('Number of open (TODO, NEXT, WAIT, MAYB) tasks in the graph'),
   })
   .openapi('Overview');
 export type AgentOverview = z.infer<typeof agentOverviewSchema>;
@@ -419,7 +419,7 @@ export const taskStateRequestSchema = z
     state: z
       .enum([...TASK_STATES, 'none'])
       .describe(
-        "TODO, NEXT, MAYB are open, DONE and DROP closed; closing an open recurring task (<every ...>) also creates the next instance; 'none' removes the task marker",
+        "TODO, NEXT, WAIT, MAYB are open, DONE and DROP closed; closing an open recurring task (<every ...>) also creates the next instance; 'none' removes the task marker",
       ),
   })
   .openapi('TaskStateRequest');
@@ -427,7 +427,7 @@ export const taskStateRequestSchema = z
 export const taskStateFilterSchema = z
   .enum(['open', 'closed', 'all', ...TASK_STATES])
   .describe(
-    "Filter by task state: 'open' (TODO, NEXT, MAYB; default), 'closed' (DONE, DROP), 'all', or one state",
+    "Filter by task state: 'open' (TODO, NEXT, WAIT, MAYB; default), 'closed' (DONE, DROP), 'all', or one state",
   );
 export type AgentTaskStateFilter = z.infer<typeof taskStateFilterSchema>;
 

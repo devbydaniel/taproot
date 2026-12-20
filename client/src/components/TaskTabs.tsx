@@ -10,13 +10,14 @@ import { cn } from '@/lib/utils';
 
 export type TabId = keyof TaskBuckets;
 
-/** The Tasks-page tabs, in order; number keys 1–6 switch between them. */
+/** The Tasks-page tabs, in order; number keys 1–7 switch between them. */
 export const TABS: { id: TabId; label: string }[] = [
   { id: 'inbox', label: 'Inbox' },
   { id: 'overdue', label: 'Overdue' },
   { id: 'today', label: 'Today' },
   { id: 'next', label: 'Next' },
   { id: 'upcoming', label: 'Upcoming' },
+  { id: 'waiting', label: 'Waiting' },
   { id: 'maybe', label: 'Maybe' },
 ];
 export const DEFAULT_TAB: TabId = 'today';
@@ -27,6 +28,8 @@ export const EMPTY_TAB: Record<TabId, string> = {
   today: 'Nothing scheduled for today.',
   next: 'No next actions. Mark an undated task NEXT and it shows up here.',
   upcoming: 'Nothing scheduled ahead.',
+  waiting:
+    'Not waiting on anyone. Mark a task WAIT when it is in someone else’s hands.',
   maybe: 'No maybes. MAYB tasks wait here until you decide.',
 };
 
@@ -103,7 +106,7 @@ function monthLabel(dueDate: string): string {
 }
 
 /**
- * Upcoming and Maybe, pre-sorted by date with undated last: one group per day
+ * Upcoming, Waiting and Maybe, pre-sorted by date with undated last: one group per day
  * up to a week ahead (a past date is its own day), then by month, then
  * "Someday" for the undated.
  */

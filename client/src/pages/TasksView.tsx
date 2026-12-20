@@ -230,6 +230,11 @@ export function TasksView() {
     idle,
   );
   useHotkey(
+    'H',
+    withSelected((id) => setTaskState(id, 'WAIT')),
+    idle,
+  );
+  useHotkey(
     'M',
     withSelected((id) => setTaskState(id, 'MAYB')),
     idle,
@@ -239,7 +244,8 @@ export function TasksView() {
   useHotkey('3', () => selectTab('today'), idle);
   useHotkey('4', () => selectTab('next'), idle);
   useHotkey('5', () => selectTab('upcoming'), idle);
-  useHotkey('6', () => selectTab('maybe'), idle);
+  useHotkey('6', () => selectTab('waiting'), idle);
+  useHotkey('7', () => selectTab('maybe'), idle);
   useHotkey(
     'Enter',
     withSelected((id) => navigate(`/b/${id}`)),
@@ -287,7 +293,7 @@ export function TasksView() {
             ? 'Nothing open. Start a bullet with “TODO ” anywhere and it will show up here.'
             : EMPTY_TAB[tab]}
         </p>
-      ) : tab === 'upcoming' || tab === 'maybe' ? (
+      ) : tab === 'upcoming' || tab === 'waiting' || tab === 'maybe' ? (
         dateGroups(rows, todayTitle()).map((group) => (
           <section key={group.key} className="mb-4">
             <h3 className="mb-1 text-xs font-medium text-muted-foreground">

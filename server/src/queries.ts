@@ -216,7 +216,7 @@ export function linkedRefGroups(
   return groupByPage(store, matching);
 }
 
-/** All open (TODO/NEXT/MAYB) tasks across the graph, grouped by page. */
+/** All open (TODO/NEXT/WAIT/MAYB) tasks across the graph, grouped by page. */
 export function getTaskGroups(store: Store): LinkedRefGroup[] {
   const matching = store.db
     .select({ block: blocks })
@@ -229,7 +229,7 @@ export function getTaskGroups(store: Store): LinkedRefGroup[] {
 }
 
 /**
- * All open (TODO/NEXT/MAYB) tasks, flat, with state/due-date/page-link facts
+ * All open (TODO/NEXT/WAIT/MAYB) tasks, flat, with state/due-date/page-link facts
  * derived from block text, plus their deduplicated subtrees for expandable
  * rows. Date-dependent bucketing is the client's job — "today" is the
  * client's today.

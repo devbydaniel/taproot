@@ -164,6 +164,16 @@ describe('taskEvent', () => {
     });
   });
 
+  it('keeps a past WAIT on its date, never overdue', () => {
+    expect(
+      taskEvent(block('WAIT x [[2026-07-01]] <14:00>'), TODAY),
+    ).toMatchObject({
+      classNames: ['taproot-task', 'taproot-task-waiting'],
+      start: '2026-07-01T14:00',
+      extendedProps: { state: 'WAIT', overdueFrom: null },
+    });
+  });
+
   it('skips undated and non-task blocks', () => {
     expect(taskEvent(block('DONE x <14:00>'), TODAY)).toBeNull();
     expect(taskEvent(block('TODO x <14:00>'), TODAY)).toBeNull();

@@ -405,7 +405,7 @@ export function BlockEditor({
           },
         },
         {
-          // cycle task state: plain → TODO → DONE → plain (NEXT/MAYB → DONE)
+          // cycle task state: plain → TODO → DONE → plain (NEXT/WAIT/MAYB → DONE)
           key: 'Mod-Enter',
           run: (view) => {
             const old = view.state.doc.toString();

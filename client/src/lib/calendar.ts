@@ -1,5 +1,6 @@
 import type { EventInput } from '@fullcalendar/core';
 import {
+  canBeOverdue,
   collectAssignedReferenceTitles,
   cutToken,
   DEFAULT_TASK_MINUTES,
@@ -86,6 +87,7 @@ function localDateTime(date: string, minutes: number): string {
 }
 
 const STATE_CLASS: Partial<Record<TaskState, string>> = {
+  WAIT: 'taproot-task-waiting',
   MAYB: 'taproot-task-maybe',
   DONE: 'taproot-task-done',
   DROP: 'taproot-task-dropped',
@@ -96,7 +98,8 @@ const STATE_CLASS: Partial<Record<TaskState, string>> = {
  * date-only tasks sit in the all-day row, movable between days but not
  * stretchable across them. An overdue TODO/NEXT leaves its past slot for
  * today's all-day row, so it can't be missed; moving it reschedules it, the
- * text only changes then. A MAYB stays on its date, muted, even when past.
+ * text only changes then. A WAIT or MAYB stays on its date, muted, even when
+ * past.
  * Closed tasks (DONE, DROP) keep their slot, muted and read-only (only their
  * checkbox reopens them). The event id is the block id.
  */
@@ -109,7 +112,7 @@ export function taskEvent(
   const date = taskDueDate(block.text);
   if (date === null) return null;
   const closed = !isOpenTaskState(state);
-  const overdue = !closed && state !== 'MAYB' && date < today;
+  const overdue = canBeOverdue(state) && date < today;
   const time = overdue ? null : taskTime(block.text);
   const extendedProps: TaskEventProps = {
     kind: 'task',

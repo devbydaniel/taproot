@@ -551,14 +551,15 @@ describe('task index', () => {
     expect(getTaskGroups(store)[0]?.rootIds).toEqual(['t1']);
   });
 
-  it('lists NEXT and MAYB as open, DROP as closed', () => {
+  it('lists NEXT, WAIT and MAYB as open, DROP as closed', () => {
     const home = setupPage('Home');
     applyOps(store, [
       block('t1', home.id, 'NEXT call'),
       block('t2', home.id, 'MAYB learn Go'),
       block('t3', home.id, 'DROP old idea'),
+      block('t4', home.id, 'WAIT reply from Anna'),
     ]);
-    expect(getTaskGroups(store)[0]?.rootIds.sort()).toEqual(['t1', 't2']);
+    expect(getTaskGroups(store)[0]?.rootIds.sort()).toEqual(['t1', 't2', 't4']);
     expect(
       getTaskList(store)
         .tasks.map((item) => [item.block.id, item.state])
@@ -566,6 +567,7 @@ describe('task index', () => {
     ).toEqual([
       ['t1', 'NEXT'],
       ['t2', 'MAYB'],
+      ['t4', 'WAIT'],
     ]);
   });
 
