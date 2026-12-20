@@ -17,7 +17,8 @@ import { BulletLink } from './Bullet';
 import { TaskDatePill } from './TaskDatePill';
 
 /**
- * Open tasks that link to this page, shown below the page content. Membership
+ * Open tasks that link to this page (or, in a block's zoom view, reference the
+ * block via ((id))), shown below the content. Membership
  * is "was open at any point while this view was mounted": checking a task
  * strikes it through but keeps the row until the page is left or reloaded.
  */
@@ -27,6 +28,7 @@ export function PageTasks({
   origin,
 }: {
   groups: LinkedRefGroup[];
+  /** '' for block references: every page reference is a filter option */
   currentPageTitle: string;
   origin?: string;
 }) {

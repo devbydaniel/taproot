@@ -11,6 +11,7 @@ import { ChatBlock } from '@/components/chat/ChatBlock';
 import { DocBlock } from '@/components/doc/DocBlock';
 import { DrawingBlock } from '@/components/drawing/DrawingBlock';
 import { OutlineTree } from '@/components/OutlineTree';
+import { PageTasks } from '@/components/PageTasks';
 import { YouTubePreview } from '@/components/YouTubePreview';
 import { api } from '@/lib/api';
 import { installMergedBlocks } from '@/lib/offline/sync';
@@ -167,12 +168,19 @@ export function ZoomView({
       )}
       <div className="h-24 cursor-text" onClick={clickBelow} />
       {payload.linkedRefs && payload.linkedRefs.length > 0 && (
-        <LinkedRefs
-          groups={payload.linkedRefs}
-          currentPageId={id}
-          currentPageTitle=""
-          origin={origin}
-        />
+        <>
+          <PageTasks
+            groups={payload.linkedRefs}
+            currentPageTitle=""
+            origin={origin}
+          />
+          <LinkedRefs
+            groups={payload.linkedRefs}
+            currentPageId={id}
+            currentPageTitle=""
+            origin={origin}
+          />
+        </>
       )}
     </PageShell>
   );
