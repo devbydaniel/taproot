@@ -65,7 +65,10 @@ export function DailyAgenda({
     let cancelled = false;
     void api.getTasks().then((data) => {
       if (cancelled) return;
-      installMergedBlocks(data.blocks ?? data.tasks.map((item) => item.block));
+      installMergedBlocks([
+        ...(data.blocks ?? data.tasks.map((item) => item.block)),
+        ...(data.referencedBlocks ?? []),
+      ]);
       setItems(data.tasks);
     });
     return () => {

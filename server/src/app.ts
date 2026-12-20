@@ -8,11 +8,12 @@ import {
   type ChatDispatch,
   type ChatRequestResult,
 } from './chatDispatch.js';
+import { searchBlocks } from './blockRefQueries.js';
+import { getCalendarEvents } from './calendarQueries.js';
 import { getChatMessages, listChats } from './chatQueries.js';
 import type { Store } from './db.js';
 import { applyOps, ensurePage, saveDocMarkdown } from './ops.js';
 import {
-  getCalendarEvents,
   getDocMarkdown,
   getDoneTasks,
   getPagePayload,
@@ -54,81 +55,95 @@ export function createApi(
     result.ok
       ? c.json({ ok: true as const }, 200)
       : c.json({ error: result.error }, result.status);
-  return new Hono()
-    .get('/pages', (c) => c.json(listPages(store), 200))
-    .get('/calendar/events', dateRangeQuery, (c) =>
-      c.json(getCalendarEvents(store, calendarId, c.req.valid('query')), 200),
-    )
-    .get('/pin-folders', (c) => c.json(listPinFolders(store), 200))
-    .get('/tasks', (c) => c.json(getTaskList(store), 200))
-    .get('/tasks/done', dateRangeQuery, (c) =>
-      c.json(getDoneTasks(store, c.req.valid('query')), 200),
-    )
-    .get('/chats', (c) => c.json(listChats(store), 200))
-    .get('/chats/config', (c) => c.json(chat.status, 200))
-    .post('/chats/:blockId/stop', (c) =>
-      chatResponse(c, chat.stop(c.req.param('blockId'))),
-    )
-    .post('/chats/:blockId/retry', (c) =>
-      chatResponse(c, chat.retry(c.req.param('blockId'))),
-    )
-    .get('/chats/:blockId/messages', (c) => {
-      const payload = getChatMessages(store, c.req.param('blockId'));
-      return payload
-        ? c.json(payload, 200)
-        : c.json({ error: 'not found' }, 404);
-    })
-    .get('/pages/by-title/:title', (c) => {
-      const title = c.req.param('title').trim();
-      if (!title) return c.json({ error: 'empty title' }, 400);
-      return c.json(ensurePage(store, title), 200);
-    })
-    .get('/pages/:id', (c) => {
-      const payload = getPagePayload(store, c.req.param('id'));
-      return payload
-        ? c.json(payload, 200)
-        : c.json({ error: 'not found' }, 404);
-    })
-    .get('/blocks/:id', (c) => {
-      const payload = getZoomPayload(store, c.req.param('id'));
-      return payload
-        ? c.json(payload, 200)
-        : c.json({ error: 'not found' }, 404);
-    })
-    .get('/docs/:blockId', (c) => {
-      const markdown = getDocMarkdown(store, c.req.param('blockId'));
-      return markdown === null
-        ? c.json({ error: 'not found' }, 404)
-        : c.body(markdown, 200, {
-            'Content-Type': 'text/markdown; charset=utf-8',
-          });
-    })
-    .put('/docs/:blockId', async (c) => {
-      const markdown = await c.req.text();
-      if (markdown.length > MAX_DOC_BYTES) {
-        return c.json({ error: 'too large' }, 413);
-      }
-      const ops = saveDocMarkdown(store, c.req.param('blockId'), markdown);
-      if (!ops) return c.json({ error: 'not found' }, 404);
-      // fixed sentinel id: no browser tab PUTs docs, so every tab applies it
-      broadcast({ type: 'ops', clientId: 'api', ops });
-      return c.json({ ok: true }, 200);
-    })
-    .post(
-      '/ops',
-      zValidator('json', opsRequestSchema, (result, c) => {
-        if (!result.success) {
-          return c.json({ error: 'invalid ops request' }, 400);
+  return (
+    new Hono()
+      .get('/pages', (c) => c.json(listPages(store), 200))
+      .get('/calendar/events', dateRangeQuery, (c) =>
+        c.json(getCalendarEvents(store, calendarId, c.req.valid('query')), 200),
+      )
+      .get('/pin-folders', (c) => c.json(listPinFolders(store), 200))
+      .get('/tasks', (c) => c.json(getTaskList(store), 200))
+      .get('/tasks/done', dateRangeQuery, (c) =>
+        c.json(getDoneTasks(store, c.req.valid('query')), 200),
+      )
+      .get('/chats', (c) => c.json(listChats(store), 200))
+      .get('/chats/config', (c) => c.json(chat.status, 200))
+      .post('/chats/:blockId/stop', (c) =>
+        chatResponse(c, chat.stop(c.req.param('blockId'))),
+      )
+      .post('/chats/:blockId/retry', (c) =>
+        chatResponse(c, chat.retry(c.req.param('blockId'))),
+      )
+      .get('/chats/:blockId/messages', (c) => {
+        const payload = getChatMessages(store, c.req.param('blockId'));
+        return payload
+          ? c.json(payload, 200)
+          : c.json({ error: 'not found' }, 404);
+      })
+      .get('/pages/by-title/:title', (c) => {
+        const title = c.req.param('title').trim();
+        if (!title) return c.json({ error: 'empty title' }, 400);
+        return c.json(ensurePage(store, title), 200);
+      })
+      .get('/pages/:id', (c) => {
+        const payload = getPagePayload(store, c.req.param('id'));
+        return payload
+          ? c.json(payload, 200)
+          : c.json({ error: 'not found' }, 404);
+      })
+      // before /blocks/:id, which would otherwise take 'search' as an id
+      .get(
+        '/blocks/search',
+        zValidator(
+          'query',
+          z.object({ q: z.string().max(200) }),
+          (result, c) => {
+            if (!result.success) return c.json({ error: 'expected ?q=' }, 400);
+          },
+        ),
+        (c) => c.json(searchBlocks(store, c.req.valid('query').q), 200),
+      )
+      .get('/blocks/:id', (c) => {
+        const payload = getZoomPayload(store, c.req.param('id'));
+        return payload
+          ? c.json(payload, 200)
+          : c.json({ error: 'not found' }, 404);
+      })
+      .get('/docs/:blockId', (c) => {
+        const markdown = getDocMarkdown(store, c.req.param('blockId'));
+        return markdown === null
+          ? c.json({ error: 'not found' }, 404)
+          : c.body(markdown, 200, {
+              'Content-Type': 'text/markdown; charset=utf-8',
+            });
+      })
+      .put('/docs/:blockId', async (c) => {
+        const markdown = await c.req.text();
+        if (markdown.length > MAX_DOC_BYTES) {
+          return c.json({ error: 'too large' }, 413);
         }
-      }),
-      (c) => {
-        const { clientId, ops } = c.req.valid('json');
-        applyOps(store, ops);
-        broadcast({ type: 'ops', clientId, ops });
+        const ops = saveDocMarkdown(store, c.req.param('blockId'), markdown);
+        if (!ops) return c.json({ error: 'not found' }, 404);
+        // fixed sentinel id: no browser tab PUTs docs, so every tab applies it
+        broadcast({ type: 'ops', clientId: 'api', ops });
         return c.json({ ok: true }, 200);
-      },
-    )
-    .route('/agent', createAgentApi(store, broadcast));
+      })
+      .post(
+        '/ops',
+        zValidator('json', opsRequestSchema, (result, c) => {
+          if (!result.success) {
+            return c.json({ error: 'invalid ops request' }, 400);
+          }
+        }),
+        (c) => {
+          const { clientId, ops } = c.req.valid('json');
+          applyOps(store, ops);
+          broadcast({ type: 'ops', clientId, ops });
+          return c.json({ ok: true }, 200);
+        },
+      )
+      .route('/agent', createAgentApi(store, broadcast))
+  );
 }
 
 export type ApiType = ReturnType<typeof createApi>;

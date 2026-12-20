@@ -53,7 +53,7 @@ import {
   PopoverTrigger,
 } from '@/components/ui/popover';
 import { api } from '@/lib/api';
-import { installMergedBlocks, installPageSnapshot } from '@/lib/offline/sync';
+import { installPageSnapshot } from '@/lib/offline/sync';
 import { hasChildren, visibleOrder, type OutlineCtx } from '@/lib/outline';
 import { useRightPane } from '@/lib/rightPane';
 import { useStore } from '@/store';
@@ -83,14 +83,21 @@ export function PageView({
       .getPage(id)
       .then((data) => {
         if (cancelled) return;
-        installPageSnapshot(id, data.blocks);
         // linked-ref blocks live on other pages; merge them so checkbox
-        // toggles in the references section render immediately
-        installMergedBlocks(
-          data.linkedRefs.flatMap((group) => [
-            ...Object.values(group.ancestors).flat(),
-            ...group.blocks,
-          ]),
+        // toggles in the references section render immediately. Referenced
+        // blocks render inside ((block references)).
+        const linkedBlocks = data.linkedRefs.flatMap((group) => [
+          ...Object.values(group.ancestors).flat(),
+          ...group.blocks,
+        ]);
+        installPageSnapshot(
+          id,
+          data.blocks,
+          [...linkedBlocks, ...(data.referencedBlocks ?? [])],
+          data.blockRefCounts && {
+            of: [...data.blocks, ...linkedBlocks],
+            counts: data.blockRefCounts,
+          },
         );
         setPayload(data);
         if (surface === 'main' && autoFocused.current !== id) {

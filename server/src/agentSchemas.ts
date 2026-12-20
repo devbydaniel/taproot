@@ -67,7 +67,7 @@ const agentBlockNodeSchema: z.ZodType<AgentBlockNode> = z
       text: z
         .string()
         .describe(
-          'Block text — [[wikilinks]], #tags, and TODO/DONE markers verbatim',
+          'Block text — [[wikilinks]], #tags, TODO/DONE markers, and ((blockId)) block references verbatim; read a referenced block with GET /block/{id}, the blocks referencing a block with GET /block/{id}/refs',
         ),
       kind: z
         .enum(['drawing', 'doc', 'chat'])
@@ -204,6 +204,20 @@ export const agentBlockPayloadSchema = z
   .openapi('BlockPayload');
 export type AgentBlockPayload = z.infer<typeof agentBlockPayloadSchema>;
 
+export const agentBlockRefsPayloadSchema = z
+  .object({
+    block: z
+      .object({ id: z.string(), text: z.string(), pageTitle: z.string() })
+      .describe('The referenced block'),
+    groups: z
+      .array(agentRefGroupSchema)
+      .describe(
+        'Blocks whose text references this block as ((id)), grouped by page',
+      ),
+  })
+  .openapi('BlockRefsPayload');
+export type AgentBlockRefsPayload = z.infer<typeof agentBlockRefsPayloadSchema>;
+
 const agentTaskGroupSchema = z
   .object({
     pageTitle: z.string().describe('The page the task blocks live on'),
@@ -332,7 +346,7 @@ const inputNodeSchema: z.ZodType<AgentInputNode> = z
       text: z
         .string()
         .describe(
-          "Single line of block text. May contain [[Page Title]] wikilinks, #tag or #[[multi word]] tags (linked pages auto-create), a leading 'TODO ' or 'DONE ' task marker, an <every ...> recurrence rule (e.g. '<every 3 days>', '<every monday>'), and a <HH:MM> or <HH:MM-HH:MM> time (e.g. '<14:00>' = 14:00–14:30, '<09:15-10:45>'; only takes effect alongside a [[YYYY-MM-DD]] date link).",
+          "Single line of block text. May contain [[Page Title]] wikilinks, #tag or #[[multi word]] tags (linked pages auto-create), a ((blockId)) reference to another block (shown as that block's text), a leading 'TODO ' or 'DONE ' task marker, an <every ...> recurrence rule (e.g. '<every 3 days>', '<every monday>'), and a <HH:MM> or <HH:MM-HH:MM> time (e.g. '<14:00>' = 14:00–14:30, '<09:15-10:45>'; only takes effect alongside a [[YYYY-MM-DD]] date link).",
         ),
       children: z
         .array(inputNodeSchema)

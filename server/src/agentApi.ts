@@ -1,6 +1,7 @@
 import { createRoute, OpenAPIHono, z } from '@hono/zod-openapi';
 import { isDailyTitle, type Op, type ServerMessage } from '@taproot/shared';
 import {
+  agentBlockRefs,
   agentChats,
   agentGetBlock,
   agentGetChat,
@@ -15,6 +16,7 @@ import {
 import {
   agentAppendResultSchema,
   agentBlockPayloadSchema,
+  agentBlockRefsPayloadSchema,
   agentChatListPayloadSchema,
   agentChatPayloadSchema,
   agentDeleteResultSchema,
@@ -84,12 +86,12 @@ const chatIdParams = z.object({
   chatId: z.string().describe('Id of the chat block'),
 });
 
+/** An optional non-negative integer query parameter. */
+const countParam = (description: string) =>
+  z.string().regex(/^\d+$/).optional().describe(description);
+
 const chatsQuerySchema = z.object({
-  limit: z
-    .string()
-    .regex(/^\d+$/)
-    .optional()
-    .describe('Max chats, 1-200 (default 50)'),
+  limit: countParam('Max chats, 1-200 (default 50)'),
 });
 
 const searchQuerySchema = z.object({
@@ -99,16 +101,8 @@ const searchQuerySchema = z.object({
     .describe(
       'Search terms; every whitespace-separated term must appear (case-insensitive substring match)',
     ),
-  limit: z
-    .string()
-    .regex(/^\d+$/)
-    .optional()
-    .describe('Max results, 1-100 (default 20)'),
-  offset: z
-    .string()
-    .regex(/^\d+$/)
-    .optional()
-    .describe('Skip this many results (default 0)'),
+  limit: countParam('Max results, 1-100 (default 20)'),
+  offset: countParam('Skip this many results (default 0)'),
 });
 
 const journalQuerySchema = z.object({
@@ -117,11 +111,7 @@ const journalQuerySchema = z.object({
     .refine(isDailyTitle)
     .optional()
     .describe('Cursor: only days strictly before this YYYY-MM-DD title'),
-  limit: z
-    .string()
-    .regex(/^\d+$/)
-    .optional()
-    .describe('Days to return, 1-100 (default 5)'),
+  limit: countParam('Days to return, 1-100 (default 5)'),
 });
 
 // Time-scopes a page's linked references to its journal timeline; non-daily
@@ -241,6 +231,20 @@ const routes = {
       200: jsonResponse(
         agentBlockPayloadSchema,
         'The block subtree with page and breadcrumb',
+      ),
+      404: notFound,
+    },
+  }),
+  blockRefs: createRoute({
+    method: 'get',
+    path: '/block/{id}/refs',
+    operationId: 'getBlockRefs',
+    summary: 'Blocks that reference a block as ((id))',
+    request: { params: blockIdParams },
+    responses: {
+      200: jsonResponse(
+        agentBlockRefsPayloadSchema,
+        'The referencing blocks with their subtrees, grouped by page',
       ),
       404: notFound,
     },
@@ -368,6 +372,7 @@ const apiDescription = `Taproot is an outliner: pages hold a tree of single-line
 Concepts:
 - Page titles are unique. Daily (journal) pages are titled YYYY-MM-DD.
 - [[Page Title]], #tag, and #[[multi word]] inside block text link to that page (auto-creating it) and make the block appear in the target page's linked references. Tags render as chips.
+- ((blockId)) inside block text references another block; the app shows that block's text in its place. Reads return the reference verbatim: GET /block/{id} reads the referenced block, GET /block/{id}/refs lists the blocks referencing it. Write ((id)) with an id from a read to reference a block.
 - A block is a task iff its text starts with 'TODO ' or 'DONE '. Prefer the task endpoint over editing the marker yourself.
 - An <every ...> token in a task makes it recurring; completing it via the task endpoint spawns the next instance.
 - Blocks are ordered by their array position; ids come back from every read and write — keep them for follow-up edits.
@@ -433,6 +438,11 @@ export function createAgentApi(
     })
     .openapi(routes.getBlock, (c) => {
       const out = agentGetBlock(store, c.req.valid('param').id);
+      if (isFailure(out)) return c.json({ error: out.error }, out.status);
+      return c.json(out, 200);
+    })
+    .openapi(routes.blockRefs, (c) => {
+      const out = agentBlockRefs(store, c.req.valid('param').id);
       if (isFailure(out)) return c.json({ error: out.error }, out.status);
       return c.json(out, 200);
     })

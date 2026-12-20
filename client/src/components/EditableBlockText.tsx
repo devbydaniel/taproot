@@ -33,7 +33,7 @@ export function EditableBlockText({
   const video = isFocused ? null : findYouTubeVideo(block.text);
 
   const focusAtPoint = (event: React.MouseEvent) => {
-    if ((event.target as Element).closest('a,button')) return;
+    if ((event.target as Element).closest('a,button,[data-blockref]')) return;
     const container = contentRef.current;
     // a task marker is hidden in rendered mode, so map clicks within the
     // visible rest and shift by the hidden prefix length

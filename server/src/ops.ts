@@ -1,4 +1,5 @@
 import {
+  extractBlockReferences,
   extractPageReferences,
   CLOSED_TASK_STATES,
   isOpenTaskState,
@@ -22,7 +23,7 @@ import {
   type NewUserMessage,
 } from './chatOps.js';
 import { applyPinFolderOp } from './pinFolderOps.js';
-import { blocks, pages, refs, tasks } from './schema.js';
+import { blockRefs, blocks, pages, refs, tasks } from './schema.js';
 
 export function ensurePage(store: Store, title: string): Page {
   const existing = store.db
@@ -42,7 +43,10 @@ export function ensurePage(store: Store, title: string): Page {
   return page;
 }
 
-/** Re-derive the refs index for one block from the page references in its text. */
+/**
+ * Re-derive the refs and block_refs indexes for one block from the page and
+ * block references in its text.
+ */
 function updateRefs(store: Store, blockId: string, text: string) {
   store.db.delete(refs).where(eq(refs.blockId, blockId)).run();
   for (const title of extractPageReferences(text)) {
@@ -53,6 +57,29 @@ function updateRefs(store: Store, blockId: string, text: string) {
       .onConflictDoNothing()
       .run();
   }
+  updateBlockRefIndex(store, [{ id: blockId, text }]);
+}
+
+/** Re-derive the block_refs index for a set of changed blocks. */
+function updateBlockRefIndex(store: Store, textBlocks: TextBlock[]) {
+  if (textBlocks.length === 0) return;
+  store.db
+    .delete(blockRefs)
+    .where(
+      inArray(
+        blockRefs.sourceBlockId,
+        textBlocks.map((block) => block.id),
+      ),
+    )
+    .run();
+  const rows = textBlocks.flatMap((block) =>
+    extractBlockReferences(block.text).map((targetBlockId) => ({
+      sourceBlockId: block.id,
+      targetBlockId,
+    })),
+  );
+  if (rows.length > 0)
+    store.db.insert(blockRefs).values(rows).onConflictDoNothing().run();
 }
 
 /**
@@ -167,9 +194,13 @@ function updateDerivedIndexes(store: Store, textBlocks: TextBlock[]) {
   if (indexedTasks.length > 0) {
     store.db.insert(tasks).values(indexedTasks).run();
   }
+  updateBlockRefIndex(store, textBlocks);
 }
 
-/** Rebuild refs and create missing targets without an N+1 page lookup. */
+/**
+ * Rebuild refs (creating missing target pages without an N+1 page lookup)
+ * and block_refs.
+ */
 function reindexRefs(store: Store, textBlocks: TextBlock[]) {
   const pageIds = new Map(
     (
@@ -201,6 +232,16 @@ function reindexRefs(store: Store, textBlocks: TextBlock[]) {
   );
   for (const { blockId, title } of references) {
     insertRef.run(blockId, pageIds.get(title)!);
+  }
+
+  store.sqlite.prepare('DELETE FROM block_refs').run();
+  const insertBlockRef = store.sqlite.prepare(
+    'INSERT INTO block_refs (source_block_id, target_block_id) VALUES (?, ?)',
+  );
+  for (const block of textBlocks) {
+    for (const targetId of extractBlockReferences(block.text)) {
+      insertBlockRef.run(block.id, targetId);
+    }
   }
 }
 

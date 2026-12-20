@@ -4,6 +4,7 @@ import {
   removePageReferences,
   renamePageReferences,
   type Block,
+  type BlockRefCounts,
   type ChatMessage,
   type Op,
   type Page,
@@ -11,6 +12,8 @@ import {
   type PinFolderOp,
 } from '@taproot/shared';
 import { create } from 'zustand';
+import { subtreeIds } from './lib/outline';
+import { adjustRefCounts, applyOpToRefCounts } from './lib/refCounts';
 
 export interface FocusTarget {
   blockId: string;
@@ -29,6 +32,11 @@ interface OutlineState {
   /** folders in the pinned sidebar section */
   pinFolders: PinFolder[];
   blocks: Record<string, Block>;
+  /**
+   * how many blocks reference a block via ((id)), by block id; set from
+   * server payloads and kept current by local and remote text ops
+   */
+  blockRefCounts: BlockRefCounts;
   /** messages of the chats loaded so far, by chat block id, oldest first */
   chatMessages: Record<string, ChatMessage[]>;
   /** temporary tool status per chat block id, from ChatBroadcast; never stored */
@@ -58,6 +66,11 @@ interface OutlineState {
   /** replace the loaded blocks of one page with a fresh server snapshot */
   loadPageBlocks: (pageId: string, blocks: Block[]) => void;
   mergeBlocks: (blocks: Block[]) => void;
+  /**
+   * take the server's reference counts for the blocks `ids` (absent = 0);
+   * install them after the snapshot's blocks, before replaying pending ops
+   */
+  setBlockRefCounts: (ids: string[], counts: BlockRefCounts) => void;
   /** replace one chat's messages with a fresh server snapshot */
   loadChatMessages: (blockId: string, messages: ChatMessage[]) => void;
   /** a chat's latest tool status; null clears it */
@@ -73,29 +86,6 @@ interface OutlineState {
   setOpenDrawing: (blockId: string | null) => void;
   setOpenDoc: (blockId: string | null) => void;
   setChatComposerFocus: (blockId: string | null) => void;
-}
-
-/** the subtree rooted at rootId, found by fixpoint since blocks is unordered */
-function collectSubtree(
-  blocks: Record<string, Block>,
-  rootId: string,
-): Set<string> {
-  const doomed = new Set([rootId]);
-  let grew = true;
-  while (grew) {
-    grew = false;
-    for (const block of Object.values(blocks)) {
-      if (
-        block.parentId &&
-        doomed.has(block.parentId) &&
-        !doomed.has(block.id)
-      ) {
-        doomed.add(block.id);
-        grew = true;
-      }
-    }
-  }
-  return doomed;
 }
 
 /** true iff `blockId` sits somewhere below `ancestorId` (not equal to it) */
@@ -233,7 +223,7 @@ function applyOpToBlocks(
       });
     case 'delete_block': {
       // mirror the server's cascade: drop the block and all descendants
-      const doomed = collectSubtree(blocks, op.id);
+      const doomed = subtreeIds(blocks, op.id);
       const next: Record<string, Block> = {};
       for (const block of Object.values(blocks)) {
         if (!doomed.has(block.id)) next[block.id] = block;
@@ -273,7 +263,7 @@ function applyOpToChatMessages(
   }
   // mirror the server's cascade: deleted chat blocks take their messages
   let doomed: Set<string>;
-  if (op.type === 'delete_block') doomed = collectSubtree(blocks, op.id);
+  if (op.type === 'delete_block') doomed = subtreeIds(blocks, op.id);
   else if (op.type === 'delete_page')
     doomed = new Set(
       Object.values(blocks)
@@ -395,6 +385,7 @@ export const useStore = create<OutlineState>((set) => ({
   pages: [],
   pinFolders: [],
   blocks: {},
+  blockRefCounts: {},
   chatMessages: {},
   chatActivity: {},
   chatSeen: {},
@@ -411,17 +402,45 @@ export const useStore = create<OutlineState>((set) => ({
   loadPageBlocks: (pageId, incoming) =>
     set((state) => {
       const next: Record<string, Block> = {};
+      const replaced: string[] = [];
       for (const block of Object.values(state.blocks)) {
         if (block.pageId !== pageId) next[block.id] = block;
+        else replaced.push(block.id);
       }
       for (const block of incoming) next[block.id] = block;
-      return { blocks: next };
+      return {
+        blocks: next,
+        blockRefCounts: adjustRefCounts(
+          state.blockRefCounts,
+          state.blocks,
+          next,
+          [...replaced, ...incoming.map((block) => block.id)],
+        ),
+      };
     }),
   mergeBlocks: (incoming) =>
     set((state) => {
       const next = { ...state.blocks };
       for (const block of incoming) next[block.id] = block;
-      return { blocks: next };
+      return {
+        blocks: next,
+        blockRefCounts: adjustRefCounts(
+          state.blockRefCounts,
+          state.blocks,
+          next,
+          incoming.map((block) => block.id),
+        ),
+      };
+    }),
+  setBlockRefCounts: (ids, counts) =>
+    set((state) => {
+      const next = { ...state.blockRefCounts };
+      for (const id of ids) {
+        const count = counts[id];
+        if (count) next[id] = count;
+        else delete next[id];
+      }
+      return { blockRefCounts: next };
     }),
   loadChatMessages: (blockId, messages) =>
     set((state) => ({
@@ -438,6 +457,7 @@ export const useStore = create<OutlineState>((set) => ({
   applyOps: (ops) =>
     set((state) => {
       let blocks = state.blocks;
+      let blockRefCounts = state.blockRefCounts;
       let chatMessages = state.chatMessages;
       let chatSeen = state.chatSeen;
       let pages = state.pages;
@@ -454,7 +474,9 @@ export const useStore = create<OutlineState>((set) => ({
         chatMessages = applyOpToChatMessages(chatMessages, blocks, op);
         if (op.type === 'mark_chat_seen')
           chatSeen = { ...chatSeen, [op.blockId]: op.messageId };
+        const before = blocks;
         blocks = applyOpToBlocks(blocks, op);
+        blockRefCounts = applyOpToRefCounts(blockRefCounts, before, blocks, op);
         pages = applyOpToPages(pages, op);
         if (isPinFolderOp(op)) {
           pinFolders = applyOpToPinFolders(pinFolders, op);
@@ -472,7 +494,15 @@ export const useStore = create<OutlineState>((set) => ({
             origin: focused.origin,
           };
       }
-      return { blocks, chatMessages, chatSeen, pages, pinFolders, focused };
+      return {
+        blocks,
+        blockRefCounts,
+        chatMessages,
+        chatSeen,
+        pages,
+        pinFolders,
+        focused,
+      };
     }),
   bumpRemoteEpoch: () =>
     set((state) => ({ remoteEpoch: state.remoteEpoch + 1 })),

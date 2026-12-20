@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+  agentBlockRefs,
   agentGetBlock,
   agentGetPage,
   agentJournal,
@@ -496,6 +497,42 @@ describe('agentPageRefs', () => {
     ok(agentAppend(store, { page: 'Source', blocks: [{ text: 'see [[T]]' }] }));
     const out = ok(agentPageRefs(store, { title: 'T' }, '2026-07-12'));
     expect(out.groups.map((g) => g.pageTitle)).toEqual(['Source']);
+  });
+});
+
+describe('agentBlockRefs', () => {
+  it('returns the blocks referencing a block, grouped by page', async () => {
+    const target = ok(
+      agentAppend(store, { page: 'Home', blocks: [{ text: 'the answer' }] }),
+    ).result.created[0]!.id;
+    ok(
+      agentAppend(store, {
+        page: 'Notes',
+        blocks: [{ text: `see ((${target}))`, children: [{ text: 'why' }] }],
+      }),
+    );
+
+    const out = ok(agentBlockRefs(store, target));
+    expect(out.block).toEqual({
+      id: target,
+      text: 'the answer',
+      pageTitle: 'Home',
+    });
+    expect(out.groups.map((group) => group.pageTitle)).toEqual(['Notes']);
+    expect(texts(out.groups[0]?.blocks)).toEqual([`see ((${target}))`]);
+    expect(texts(out.groups[0]?.blocks[0]?.children)).toEqual(['why']);
+
+    // block trees elsewhere keep references verbatim, unresolved
+    const page = ok(agentGetPage(store, { title: 'Notes' })).result;
+    expect(page.blocks[0]).toEqual({
+      id: page.blocks[0]!.id,
+      text: `see ((${target}))`,
+      children: [{ id: page.blocks[0]!.children![0]!.id, text: 'why' }],
+    });
+
+    const api = createApi(store, vi.fn());
+    expect((await api.request(`/agent/block/${target}/refs`)).status).toBe(200);
+    expect((await api.request('/agent/block/nope/refs')).status).toBe(404);
   });
 });
 

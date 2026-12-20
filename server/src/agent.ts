@@ -19,6 +19,7 @@ import {
   isFailure,
   type AgentBlockNode,
   type AgentBlockPayload,
+  type AgentBlockRefsPayload,
   type AgentChatListPayload,
   type AgentChatPayload,
   type AgentFailure,
@@ -37,6 +38,7 @@ import {
 import { berlinIso } from './berlinTime.js';
 import { getChatTranscript, listChats } from './chatQueries.js';
 import type { Store } from './db.js';
+import { blockRefSources } from './blockRefQueries.js';
 import { applyOps } from './ops.js';
 import {
   childrenMap,
@@ -353,6 +355,23 @@ export function agentGetBlock(
     pageTitle: payload.page.title,
     breadcrumb: payload.ancestors.map((b) => ({ id: b.id, text: b.text })),
     block: toTrees(payload.blocks, [id])[0]!,
+  };
+}
+
+/** The blocks referencing a block via ((id)) — its linked references. */
+export function agentBlockRefs(
+  store: Store,
+  id: string,
+): AgentBlockRefsPayload | AgentFailure<404> {
+  const block = getBlock(store, id);
+  if (!block) return blockNotFound(id);
+  return {
+    block: {
+      id: block.id,
+      text: block.text,
+      pageTitle: pageTitleOf(store, block.pageId),
+    },
+    groups: toRefGroups(groupByPage(store, blockRefSources(store, id))),
   };
 }
 

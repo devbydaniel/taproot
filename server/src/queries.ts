@@ -3,9 +3,6 @@ import {
   isDailyTitle,
   OPEN_TASK_STATES,
   parseTask,
-  type CalendarEvent,
-  type CalendarEventsPayload,
-  type CalendarSyncStatus,
   type DoneTasksPayload,
   taskDueDate,
   taskHasPageLink,
@@ -20,18 +17,14 @@ import {
   type TasksPayload,
   type ZoomPayload,
 } from '@taproot/shared';
-import { and, asc, desc, eq, gt, gte, inArray, lt, sql } from 'drizzle-orm';
-import { berlinDate, berlinIso, berlinMidnight } from './berlinTime.js';
-import type { Store } from './db.js';
+import { and, asc, desc, eq, gte, inArray, lt, sql } from 'drizzle-orm';
 import {
-  blocks,
-  calendarEvents,
-  calendarSync,
-  pages,
-  pinFolders,
-  refs,
-  tasks,
-} from './schema.js';
+  blockRefCounts,
+  blockRefSources,
+  referencedBlocks,
+} from './blockRefQueries.js';
+import type { Store } from './db.js';
+import { blocks, pages, pinFolders, refs, tasks } from './schema.js';
 
 export function listPages(store: Store) {
   return store.db.select().from(pages).orderBy(asc(pages.title)).all();
@@ -286,7 +279,11 @@ export function getTaskList(store: Store): TasksPayload {
       taskBlocks.push(block);
     }
   }
-  return { tasks: taskListItems(open, pageById), blocks: taskBlocks };
+  return {
+    tasks: taskListItems(open, pageById),
+    blocks: taskBlocks,
+    referencedBlocks: referencedBlocks(store, taskBlocks),
+  };
 }
 
 /** Task blocks as list items, with the facts derived from their text. */
@@ -351,7 +348,10 @@ export function getDoneTasks(
           .all()
           .map((page) => [page.id, page] as const),
   );
-  return { tasks: taskListItems(done, pageById) };
+  return {
+    tasks: taskListItems(done, pageById),
+    referencedBlocks: referencedBlocks(store, done),
+  };
 }
 
 /** SQLite GLOB for date-shaped titles; isDailyTitle stays the source of truth. */
@@ -449,11 +449,24 @@ export function getPagePayload(
 ): PagePayload | null {
   const page = store.db.select().from(pages).where(eq(pages.id, pageId)).get();
   if (!page) return null;
+  const pageBlocks = getPageBlocks(store, pageId);
+  const linkedRefs = linkedRefGroups(store, pageId);
+  const shown = [...pageBlocks, ...refGroupBlocks(linkedRefs)];
   return {
     page,
-    blocks: getPageBlocks(store, pageId),
-    linkedRefs: linkedRefGroups(store, pageId),
+    blocks: pageBlocks,
+    linkedRefs,
+    referencedBlocks: referencedBlocks(store, shown),
+    blockRefCounts: blockRefCounts(store, shown),
   };
+}
+
+/** Every block a set of linked-ref groups shows: roots, subtrees, ancestors. */
+function refGroupBlocks(groups: LinkedRefGroup[]): Block[] {
+  return groups.flatMap((group) => [
+    ...group.blocks,
+    ...Object.values(group.ancestors).flat(),
+  ]);
 }
 
 /** Raw markdown of a doc block; null when the block is missing or not a doc. */
@@ -486,81 +499,19 @@ export function getZoomPayload(
 
   const pageBlocks = getPageBlocks(store, block.pageId);
   const byId = new Map(pageBlocks.map((b) => [b.id, b]));
+  const ancestors = ancestorChain(byId, block);
+  const subtree = collectSubtree(childrenMap(pageBlocks), block);
+  // the blocks referencing this one, grouped like a page's linked refs
+  const linkedRefs = groupByPage(store, blockRefSources(store, blockId));
+  const shown = [...ancestors, ...subtree, ...refGroupBlocks(linkedRefs)];
 
   return {
     page,
-    ancestors: ancestorChain(byId, block),
+    ancestors,
     block,
-    blocks: collectSubtree(childrenMap(pageBlocks), block),
+    blocks: subtree,
+    linkedRefs,
+    referencedBlocks: referencedBlocks(store, shown),
+    blockRefCounts: blockRefCounts(store, shown),
   };
-}
-
-/** Sync outcome for the configured calendar; null calendarId = sync is off. */
-export function getCalendarSyncStatus(
-  store: Store,
-  calendarId: string | null,
-): CalendarSyncStatus {
-  if (calendarId === null) {
-    return {
-      state: 'not_configured',
-      lastSuccessAt: null,
-      lastError: null,
-      lastErrorAt: null,
-    };
-  }
-  const row = store.db
-    .select()
-    .from(calendarSync)
-    .where(eq(calendarSync.calendarId, calendarId))
-    .get();
-  if (!row) {
-    return {
-      state: 'pending',
-      lastSuccessAt: null,
-      lastError: null,
-      lastErrorAt: null,
-    };
-  }
-  return {
-    state: row.lastError === null ? 'ok' : 'error',
-    lastSuccessAt: row.lastSuccessAt,
-    lastError: row.lastError,
-    lastErrorAt: row.lastErrorAt,
-  };
-}
-
-/**
- * Cached Google events overlapping the Berlin dates [start, end) plus the
- * sync status. Empty until the configured calendar has synced once, so a
- * cache left by credentials since removed (or another calendar id) never shows.
- */
-export function getCalendarEvents(
-  store: Store,
-  calendarId: string | null,
-  range: { start: string; end: string },
-): CalendarEventsPayload {
-  const status = getCalendarSyncStatus(store, calendarId);
-  if (status.lastSuccessAt === null) return { events: [], status };
-  const rows = store.db
-    .select()
-    .from(calendarEvents)
-    .where(
-      and(
-        lt(calendarEvents.startAt, berlinMidnight(range.end)),
-        gt(calendarEvents.endAt, berlinMidnight(range.start)),
-      ),
-    )
-    .orderBy(asc(calendarEvents.startAt), asc(calendarEvents.id))
-    .all();
-  const events = rows.map((row): CalendarEvent => ({
-    id: row.id,
-    title: row.title,
-    start: row.allDay ? berlinDate(row.startAt) : berlinIso(row.startAt),
-    end: row.allDay ? berlinDate(row.endAt) : berlinIso(row.endAt),
-    allDay: row.allDay,
-    status: row.status,
-    meetLink: row.meetLink,
-    htmlLink: row.htmlLink,
-  }));
-  return { events, status };
 }

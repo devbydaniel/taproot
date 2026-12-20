@@ -32,9 +32,10 @@ export function useCalendarTasks(range: VisibleRange | null): {
     api.getTasks().then(
       (data) => {
         if (cancelled) return;
-        installMergedBlocks(
-          data.blocks ?? data.tasks.map((item) => item.block),
-        );
+        installMergedBlocks([
+          ...(data.blocks ?? data.tasks.map((item) => item.block)),
+          ...(data.referencedBlocks ?? []),
+        ]);
         setOpenItems(data.tasks);
       },
       () => undefined,
@@ -50,7 +51,10 @@ export function useCalendarTasks(range: VisibleRange | null): {
     api.getDoneTasks(start, end).then(
       (data) => {
         if (cancelled) return;
-        installMergedBlocks(data.tasks.map((item) => item.block));
+        installMergedBlocks([
+          ...data.tasks.map((item) => item.block),
+          ...(data.referencedBlocks ?? []),
+        ]);
         setDoneItems(data.tasks);
       },
       () => undefined,

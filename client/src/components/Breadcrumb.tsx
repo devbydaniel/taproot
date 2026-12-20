@@ -1,7 +1,8 @@
-import { segmentText, type Block, type Page } from '@taproot/shared';
+import type { Block, Page } from '@taproot/shared';
 import { ChevronRight } from 'lucide-react';
 import { Fragment } from 'react';
 import { Link } from 'wouter';
+import { blockPlainText } from '@/lib/blockText';
 import { docTitle } from '@/lib/doc';
 import { cn } from '@/lib/utils';
 
@@ -12,15 +13,7 @@ export function renderedPreview(block: Block, max = 40): string {
     return title.length > max ? `${title.slice(0, max)}…` : title;
   }
   if (block.kind === 'chat' && block.text.trim() === '') return 'New chat';
-  const rendered = segmentText(block.text)
-    .map((segment) =>
-      segment.type === 'text'
-        ? segment.value
-        : segment.type === 'url'
-          ? segment.url
-          : segment.title,
-    )
-    .join('');
+  const rendered = blockPlainText(block.text);
   if (rendered.trim() === '') return 'Untitled';
   return rendered.length > max ? `${rendered.slice(0, max)}…` : rendered;
 }

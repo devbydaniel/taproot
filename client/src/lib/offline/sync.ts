@@ -1,4 +1,11 @@
-import type { Block, ChatMessage, Op, Page, PinFolder } from '@taproot/shared';
+import type {
+  Block,
+  BlockRefCounts,
+  ChatMessage,
+  Op,
+  Page,
+  PinFolder,
+} from '@taproot/shared';
 import { nanoid } from 'nanoid';
 import { useStore } from '@/store';
 import { cacheDelete, cachePut, createIdbQueueStorage } from './db';
@@ -176,16 +183,49 @@ function overlayOps(): Op[] {
  * store already holds (edits synced since the cache was written) — merge
  * instead of replace, since a stale snapshot has no authority on deletions.
  */
-export function installPageSnapshot(pageId: string, blocks: Block[]) {
-  const store = useStore.getState();
-  if (store.connectivity === 'offline') store.mergeBlocks(blocks);
-  else store.loadPageBlocks(pageId, blocks);
-  store.applyOps(overlayOps());
+export function installPageSnapshot(
+  pageId: string,
+  blocks: Block[],
+  /** blocks of other pages the view shows too (linked refs, referenced blocks) */
+  related: Block[] = [],
+  refCounts?: RefCountSnapshot,
+) {
+  installSnapshot((store) => {
+    if (store.connectivity === 'offline') store.mergeBlocks(blocks);
+    else store.loadPageBlocks(pageId, blocks);
+    if (related.length > 0) store.mergeBlocks(related);
+  }, refCounts);
 }
 
-export function installMergedBlocks(blocks: Block[]) {
+export function installMergedBlocks(
+  blocks: Block[],
+  refCounts?: RefCountSnapshot,
+) {
+  installSnapshot((store) => store.mergeBlocks(blocks), refCounts);
+}
+
+/** The server's ((id)) reference counts for the blocks `of`. */
+export interface RefCountSnapshot {
+  of: Block[];
+  counts: BlockRefCounts;
+}
+
+/**
+ * Load a snapshot's blocks, then its reference counts, then replay the
+ * pending ops: references they add or remove count on top of the server's
+ * numbers, since loading reset their blocks to the server's text.
+ */
+function installSnapshot(
+  load: (store: ReturnType<typeof useStore.getState>) => void,
+  refCounts?: RefCountSnapshot,
+) {
+  load(useStore.getState());
   const store = useStore.getState();
-  store.mergeBlocks(blocks);
+  if (refCounts)
+    store.setBlockRefCounts(
+      refCounts.of.map((block) => block.id),
+      refCounts.counts,
+    );
   store.applyOps(overlayOps());
 }
 
@@ -236,7 +276,13 @@ export async function ensurePageOffline(title: string): Promise<Page> {
   useStore.getState().applyOps([op]);
   await enqueueOps([op]);
   void cachePut(`title:${title}`, page);
-  void cachePut(`page:${page.id}`, { page, blocks: [], linkedRefs: [] });
+  void cachePut(`page:${page.id}`, {
+    page,
+    blocks: [],
+    linkedRefs: [],
+    referencedBlocks: [],
+    blockRefCounts: {},
+  });
   return page;
 }
 

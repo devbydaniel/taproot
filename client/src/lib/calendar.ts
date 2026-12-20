@@ -11,7 +11,6 @@ import {
   matchesAssignedReferenceFilter,
   parseTask,
   rescheduleTask,
-  segmentText,
   setTaskTime,
   shiftDailyTitle,
   taskDueDate,
@@ -22,6 +21,7 @@ import {
   type TaskState,
   type TaskTime,
 } from '@taproot/shared';
+import { blockPlainText } from './blockText';
 
 const DAY_MINUTES = 24 * 60;
 
@@ -53,16 +53,7 @@ export function taskLabel(text: string): string {
   rest = setTaskTime(rescheduleTask(rest, null), null);
   const recurrence = findRecurrence(rest);
   if (recurrence) rest = cutToken(rest, recurrence.from, recurrence.to);
-  return segmentText(rest)
-    .map((segment) =>
-      segment.type === 'text'
-        ? segment.value
-        : segment.type === 'url'
-          ? segment.url
-          : segment.title,
-    )
-    .join('')
-    .trim();
+  return blockPlainText(rest).trim();
 }
 
 interface TaskEventProps {

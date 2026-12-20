@@ -13,7 +13,7 @@ import {
 import { createStore, type Store } from './db.js';
 import { GOOGLE_TOKEN_URL, type Fetch } from './google.js';
 import { mintRefreshToken } from './googleOAuthLoopback.js';
-import { getCalendarEvents } from './queries.js';
+import { getCalendarEvents } from './calendarQueries.js';
 
 // Google is never called: a fake fetch answers the token endpoint and
 // events.list from in-test state.

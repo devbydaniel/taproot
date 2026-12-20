@@ -195,11 +195,15 @@ export interface TasksPayload {
   tasks: TaskListItem[];
   /** Task roots and their descendants, for expandable task rows. Optional for cached pre-expansion payloads. */
   blocks?: Block[];
+  /** see PagePayload; optional for cached payloads from before block references */
+  referencedBlocks?: Block[];
 }
 
 /** Completed tasks dated in a range (their first daily link), for the calendar. */
 export interface DoneTasksPayload {
   tasks: TaskListItem[];
+  /** see PagePayload; optional for cached payloads from before block references */
+  referencedBlocks?: Block[];
 }
 
 /** One day of the journal: a daily page plus its full flat block list. */
@@ -215,10 +219,24 @@ export interface JournalPayload {
   hasMore: boolean;
 }
 
+/**
+ * Number of blocks whose text references a block via ((id)), by block id;
+ * blocks nobody references are absent. Covers the blocks of the payload.
+ */
+export type BlockRefCounts = Record<string, number>;
+
 export interface PagePayload {
   page: Page;
   blocks: Block[];
   linkedRefs: LinkedRefGroup[];
+  /**
+   * The blocks the payload's block texts reference via ((id)) — also those
+   * referenced by them, a few levels deep — so block references render
+   * without further fetches. Optional for cached payloads from before block
+   * references.
+   */
+  referencedBlocks?: Block[];
+  blockRefCounts?: BlockRefCounts;
 }
 
 export interface ZoomPayload {
@@ -228,4 +246,21 @@ export interface ZoomPayload {
   block: Block;
   /** the zoomed block plus all descendants, flat */
   blocks: Block[];
+  /** blocks referencing the zoomed block via ((id)), grouped by their page */
+  linkedRefs?: LinkedRefGroup[];
+  /** see PagePayload */
+  referencedBlocks?: Block[];
+  blockRefCounts?: BlockRefCounts;
+}
+
+/** One block matching a search, for ((block reference)) completion. */
+export interface BlockSearchResult {
+  block: Block;
+  /** the page the block lives on */
+  page: Page;
+}
+
+export interface BlockSearchPayload {
+  /** most recently edited first */
+  results: BlockSearchResult[];
 }

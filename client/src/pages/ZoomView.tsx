@@ -5,6 +5,7 @@ import { BlockContent } from '@/components/BlockContent';
 import { BlockEditor } from '@/components/BlockEditor';
 import { renderedPreview } from '@/components/Breadcrumb';
 import { BulletLink } from '@/components/Bullet';
+import { LinkedRefs } from '@/components/LinkedRefs';
 import { PageShell, type PageSurface } from '@/components/layout/PageShell';
 import { ChatBlock } from '@/components/chat/ChatBlock';
 import { DocBlock } from '@/components/doc/DocBlock';
@@ -53,7 +54,17 @@ export function ZoomView({
       .getBlock(id)
       .then((data) => {
         if (cancelled) return;
-        installMergedBlocks(data.blocks);
+        const linkedBlocks = (data.linkedRefs ?? []).flatMap((group) => [
+          ...Object.values(group.ancestors).flat(),
+          ...group.blocks,
+        ]);
+        installMergedBlocks(
+          [...data.blocks, ...linkedBlocks, ...(data.referencedBlocks ?? [])],
+          data.blockRefCounts && {
+            of: [...data.ancestors, ...data.blocks, ...linkedBlocks],
+            counts: data.blockRefCounts,
+          },
+        );
         setPayload(data);
       })
       .catch(() => setNotFound(true));
@@ -155,6 +166,14 @@ export function ZoomView({
         </>
       )}
       <div className="h-24 cursor-text" onClick={clickBelow} />
+      {payload.linkedRefs && payload.linkedRefs.length > 0 && (
+        <LinkedRefs
+          groups={payload.linkedRefs}
+          currentPageId={id}
+          currentPageTitle=""
+          origin={origin}
+        />
+      )}
     </PageShell>
   );
 }

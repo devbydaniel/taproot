@@ -92,6 +92,23 @@ export const refs = sqliteTable(
   ],
 );
 
+// ((blockId)) block references, derived from block text like refs. The
+// target has no foreign key on purpose: the referenced block may be deleted
+// (the text keeps the reference, rendered as deleted) or not synced yet.
+export const blockRefs = sqliteTable(
+  'block_refs',
+  {
+    sourceBlockId: text('source_block_id')
+      .notNull()
+      .references(() => blocks.id, { onDelete: 'cascade' }),
+    targetBlockId: text('target_block_id').notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.sourceBlockId, table.targetBlockId] }),
+    index('idx_block_refs_target').on(table.targetBlockId),
+  ],
+);
+
 // the conversation of a chat block. Written only by the add_chat_message op;
 // message text is not block text, so it never feeds refs or tasks.
 export const chatMessages = sqliteTable(

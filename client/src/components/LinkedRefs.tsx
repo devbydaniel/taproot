@@ -24,7 +24,9 @@ export function LinkedRefs({
   origin,
 }: {
   groups: LinkedRefGroup[];
+  /** the page (or, for block references, the block) the references point at */
   currentPageId: string;
+  /** '' for block references: every page reference is a filter option */
   currentPageTitle: string;
   origin?: string;
 }) {
@@ -39,7 +41,7 @@ export function LinkedRefs({
   const options = collectAssignedReferenceTitles(rootTexts, currentPageTitle);
   const { selectedTitles, setSelectedTitles } = useAssignedReferenceFilter(
     options,
-    currentPageTitle,
+    `${currentPageId}:${currentPageTitle}`,
   );
   const visibleGroups = groups.flatMap((group) => {
     const rootIds = group.rootIds.filter((id) => {

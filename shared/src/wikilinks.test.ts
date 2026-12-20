@@ -1,11 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import {
+  extractBlockReferences,
   extractPageReferences,
   extractWikilinks,
+  findBlockReferences,
+  findOpenBlockReference,
   findOpenPageReference,
   findPageReferences,
   findWikilinks,
+  formatBlockReference,
   formatPageTag,
+  plainText,
   removePageReferences,
   renamePageReferences,
   segmentText,
@@ -254,6 +259,79 @@ describe('segmentText', () => {
     expect(segmentText('example.com and ftp://foo')).toEqual([
       { type: 'text', value: 'example.com and ftp://foo' },
     ]);
+  });
+});
+
+describe('block references', () => {
+  it('finds ((id)) spans with positions', () => {
+    expect(findBlockReferences('see ((abc_D-1)) and ((x))')).toEqual([
+      { id: 'abc_D-1', raw: '((abc_D-1))', from: 4, to: 15 },
+      { id: 'x', raw: '((x))', from: 20, to: 25 },
+    ]);
+  });
+
+  it('ignores empty, unclosed and non-id parentheses', () => {
+    expect(findBlockReferences('(()) ((a b)) ((open ((a.b)) (single)')).toEqual(
+      [],
+    );
+  });
+
+  it('extracts unique ids', () => {
+    expect(extractBlockReferences('((a)) ((b)) ((a))')).toEqual(['a', 'b']);
+  });
+
+  it('formats a block id as a reference', () => {
+    expect(formatBlockReference('abc')).toBe('((abc))');
+  });
+
+  it('finds an unfinished reference before the cursor', () => {
+    expect(findOpenBlockReference('see ((meet')).toEqual({
+      query: 'meet',
+      from: 6,
+    });
+    expect(findOpenBlockReference('((')).toEqual({ query: '', from: 2 });
+    expect(findOpenBlockReference('((done)) more')).toBeNull();
+    expect(findOpenBlockReference('((ab', 3)).toEqual({ query: 'a', from: 2 });
+  });
+
+  it('segments block references between text and page references', () => {
+    expect(segmentText('a ((x1)) [[B]]((y))')).toEqual([
+      { type: 'text', value: 'a ' },
+      { type: 'blockref', id: 'x1', raw: '((x1))' },
+      { type: 'text', value: ' ' },
+      { type: 'link', title: 'B', raw: '[[B]]' },
+      { type: 'blockref', id: 'y', raw: '((y))' },
+    ]);
+  });
+
+  it('keeps a block reference inside a wikilink title as the wikilink', () => {
+    expect(segmentText('[[((x))]]')).toEqual([
+      { type: 'link', title: '((x))', raw: '[[((x))]]' },
+    ]);
+  });
+});
+
+describe('plainText', () => {
+  const texts: Record<string, string> = {
+    a: 'Alpha [[Page]]',
+    b: 'see ((a))',
+    loop: 'again ((loop))',
+  };
+  const resolve = (id: string) => texts[id];
+
+  it('renders page references as titles and block references as their text', () => {
+    expect(plainText('#tag: ((b)) https://x.io', resolve)).toBe(
+      'tag: see Alpha Page https://x.io',
+    );
+  });
+
+  it('keeps unresolvable block references raw', () => {
+    expect(plainText('gone ((zzz))', resolve)).toBe('gone ((zzz))');
+    expect(plainText('no resolver ((a))')).toBe('no resolver ((a))');
+  });
+
+  it('stops following a reference cycle', () => {
+    expect(plainText('((loop))', resolve)).toBe('again again again ((loop))');
   });
 });
 

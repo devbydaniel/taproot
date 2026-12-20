@@ -107,6 +107,12 @@ export const api = {
         ),
       ),
     ),
+  /**
+   * text blocks containing every word of `q`, for ((block reference))
+   * completion; online only — offline, completion simply offers nothing
+   */
+  searchBlocks: (q: string, signal?: AbortSignal) =>
+    unwrap(client.blocks.search.$get({ query: { q } }, { init: { signal } })),
   getTasks: () =>
     cachedFetch('tasks', (signal) =>
       unwrap(client.tasks.$get({}, { init: { signal } })),

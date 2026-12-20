@@ -156,6 +156,57 @@ export function findWikilinks(
     .map(({ title, from, to }) => ({ title, from, to }));
 }
 
+/** ((blockId)): ids are nanoids, so the alphabet is URL-safe base64. */
+const BLOCK_REFERENCE = /\(\(([A-Za-z0-9_-]+)\)\)/g;
+
+export interface BlockReference {
+  /** id of the referenced (target) block */
+  id: string;
+  raw: string;
+  from: number;
+  to: number;
+}
+
+/** Render a block id as a block reference. */
+export function formatBlockReference(id: string): string {
+  return `((${id}))`;
+}
+
+/** All ((blockId)) spans in the given text. */
+export function findBlockReferences(text: string): BlockReference[] {
+  return [...text.matchAll(BLOCK_REFERENCE)].map((match) => ({
+    id: match[1]!,
+    raw: match[0],
+    from: match.index,
+    to: match.index + match[0].length,
+  }));
+}
+
+/** Unique ids of the blocks referenced via ((...)) in the given text. */
+export function extractBlockReferences(text: string): string[] {
+  return [
+    ...new Set(findBlockReferences(text).map((reference) => reference.id)),
+  ];
+}
+
+export interface OpenBlockReference {
+  /** search text typed after `((` */
+  query: string;
+  /** start of the text that completion should replace, right after `((` */
+  from: number;
+}
+
+/** An unfinished `((query` immediately before the cursor. */
+export function findOpenBlockReference(
+  text: string,
+  cursor = text.length,
+): OpenBlockReference | null {
+  const match = /\(\(([^()\n]*)$/u.exec(text.slice(0, cursor));
+  if (!match) return null;
+  const query = match[1] ?? '';
+  return { query, from: cursor - query.length };
+}
+
 const URL_RE = /https?:\/\/\S+/g;
 const TRAILING_PUNCT = /[.,;:!?"')\]]+$/;
 
@@ -163,6 +214,7 @@ export type TextSegment =
   | { type: 'text'; value: string }
   | { type: 'link'; title: string; raw: string }
   | { type: 'tag'; title: string; raw: string }
+  | { type: 'blockref'; id: string; raw: string }
   | { type: 'url'; url: string };
 
 /** Split plain text into text and URL segments (helper for segmentText). */
@@ -181,20 +233,78 @@ function segmentUrls(text: string): TextSegment[] {
   return segments;
 }
 
-/** Split text into plain, page-reference, and URL segments, for rendering. */
+interface ReferenceSpan {
+  from: number;
+  to: number;
+  segment: TextSegment;
+}
+
+/** Page and block references in text order; a span overlapping an earlier one is dropped. */
+function findReferenceSegments(text: string): ReferenceSpan[] {
+  const spans: ReferenceSpan[] = [
+    ...findPageReferences(text).map(({ type, title, raw, from, to }) => ({
+      from,
+      to,
+      segment: { type, title, raw },
+    })),
+    ...findBlockReferences(text).map(({ id, raw, from, to }) => ({
+      from,
+      to,
+      segment: { type: 'blockref' as const, id, raw },
+    })),
+  ].sort((a, b) => a.from - b.from);
+  let end = 0;
+  return spans.filter((span) => {
+    if (span.from < end) return false;
+    end = span.to;
+    return true;
+  });
+}
+
+/** Split text into plain, page-reference, block-reference, and URL segments, for rendering. */
 export function segmentText(text: string): TextSegment[] {
   const segments: TextSegment[] = [];
   let last = 0;
-  for (const reference of findPageReferences(text)) {
-    if (reference.from > last)
-      segments.push(...segmentUrls(text.slice(last, reference.from)));
-    segments.push({
-      type: reference.type,
-      title: reference.title,
-      raw: reference.raw,
-    });
-    last = reference.to;
+  for (const { from, to, segment } of findReferenceSegments(text)) {
+    if (from > last) segments.push(...segmentUrls(text.slice(last, from)));
+    segments.push(segment);
+    last = to;
   }
   if (last < text.length) segments.push(...segmentUrls(text.slice(last)));
   return segments;
+}
+
+/** How deep plainText follows block references into block references. */
+const PLAIN_TEXT_REF_DEPTH = 3;
+
+/**
+ * Block text as the reader sees it: page references as bare titles, block
+ * references as the referenced block's text — looked up via `resolveBlock`,
+ * the raw ((id)) when it cannot resolve. Nested references resolve a few
+ * levels deep, which also stops reference cycles.
+ */
+export function plainText(
+  text: string,
+  resolveBlock: (id: string) => string | undefined = () => undefined,
+  depth = PLAIN_TEXT_REF_DEPTH,
+): string {
+  return segmentText(text)
+    .map((segment) => {
+      switch (segment.type) {
+        case 'text':
+          return segment.value;
+        case 'url':
+          return segment.url;
+        case 'link':
+        case 'tag':
+          return segment.title;
+        case 'blockref': {
+          const target = depth > 0 ? resolveBlock(segment.id) : undefined;
+          return target === undefined
+            ? segment.raw
+            : plainText(target, resolveBlock, depth - 1);
+        }
+      }
+    })
+    .join('');
 }

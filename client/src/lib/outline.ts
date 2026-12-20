@@ -77,3 +77,26 @@ export function hasChildren(
 ): boolean {
   return Object.values(blocks).some((b) => b.parentId === blockId);
 }
+
+/** the subtree rooted at rootId, found by fixpoint since blocks is unordered */
+export function subtreeIds(
+  blocks: Record<string, Block>,
+  rootId: string,
+): Set<string> {
+  const doomed = new Set([rootId]);
+  let grew = true;
+  while (grew) {
+    grew = false;
+    for (const block of Object.values(blocks)) {
+      if (
+        block.parentId &&
+        doomed.has(block.parentId) &&
+        !doomed.has(block.id)
+      ) {
+        doomed.add(block.id);
+        grew = true;
+      }
+    }
+  }
+  return doomed;
+}

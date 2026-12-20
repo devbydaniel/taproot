@@ -1,4 +1,5 @@
-import { PanelRightOpen, Trash2 } from 'lucide-react';
+import { formatBlockReference } from '@taproot/shared';
+import { PanelRightOpen, Quote, Trash2 } from 'lucide-react';
 import { Link } from 'wouter';
 import { deleteBlock } from '@/actions';
 import {
@@ -77,7 +78,15 @@ export function BulletLink({
           <PanelRightOpen />
           Show context in side pane
         </ContextMenuItem>
-        <ContextMenuSeparator className="hidden md:block" />
+        <ContextMenuItem
+          onSelect={() =>
+            void navigator.clipboard.writeText(formatBlockReference(blockId))
+          }
+        >
+          <Quote />
+          Copy block reference
+        </ContextMenuItem>
+        <ContextMenuSeparator />
         <ContextMenuItem
           variant="destructive"
           onSelect={() => {

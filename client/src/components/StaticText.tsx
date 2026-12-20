@@ -1,6 +1,7 @@
 import {
   dailyDisplayLabel,
   findAngleTokens,
+  parseTask,
   parseRecurrenceRule,
   parseTimeToken,
   segmentText,
@@ -8,6 +9,8 @@ import {
 import { Clock, Hash, Repeat } from 'lucide-react';
 import { useLocation } from 'wouter';
 import { api } from '@/lib/api';
+import { useReferencedBlock } from '@/lib/blockRefs';
+import { referencedText } from '@/lib/blockText';
 import { useRightPane } from '@/lib/rightPane';
 import { shouldOpenInRightPane } from '@/lib/rightPaneGesture';
 import { cn } from '@/lib/utils';
@@ -83,13 +86,87 @@ function TextRun({ value }: { value: string }) {
   return <span>{parts}</span>;
 }
 
-/** Rendered block text: page references and URLs become clickable, markup hidden. */
+/** How many ((references)) deep references render inside references. */
+const MAX_REF_DEPTH = 3;
+
+/**
+ * A ((block reference)): the referenced block's live text, inline. Clicking
+ * zooms into the block (Shift: side pane); page links inside stay links.
+ * `chain` holds the blocks this one renders inside of — the host block, then
+ * the enclosing references — so a cycle stops instead of recursing.
+ */
+function BlockRef({ id, chain }: { id: string; chain: readonly string[] }) {
+  const [, navigate] = useLocation();
+  const { open } = useRightPane();
+  const target = useReferencedBlock(id);
+
+  const openBlock = (
+    event: React.MouseEvent | React.KeyboardEvent,
+    openOnRight: boolean,
+  ) => {
+    event.preventDefault();
+    event.stopPropagation();
+    if (openOnRight) open({ kind: 'block', id });
+    else navigate(`/b/${id}`);
+  };
+
+  let content: React.ReactNode;
+  if (target === 'missing') {
+    content = <span className="italic">block not found</span>;
+  } else if (
+    target === 'loading' ||
+    chain.includes(id) ||
+    chain.length > MAX_REF_DEPTH
+  ) {
+    content = '…';
+  } else {
+    const text = referencedText(target);
+    content =
+      text.trim() === '' ? (
+        <span className="italic">empty block</span>
+      ) : (
+        <StaticText
+          text={text}
+          refChain={[...chain, id]}
+          className={cn(
+            parseTask(target.text)?.state === 'DONE' && 'line-through',
+          )}
+        />
+      );
+  }
+
+  return (
+    <span
+      data-blockref={id}
+      role="link"
+      tabIndex={0}
+      title={target === 'missing' ? `((${id}))` : 'Block reference'}
+      onClick={(event) => openBlock(event, shouldOpenInRightPane(event))}
+      onKeyDown={(event) => {
+        if (event.key === 'Enter') openBlock(event, false);
+      }}
+      className={cn(
+        'cursor-pointer border-b border-link/50 transition-colors hover:bg-accent',
+        typeof target === 'string' && 'text-muted-foreground',
+      )}
+    >
+      {content}
+    </span>
+  );
+}
+
+/**
+ * Rendered block text: page and block references and URLs become clickable,
+ * markup hidden. `refChain`: the block references this text renders inside of.
+ */
 export function StaticText({
   text,
   className,
+  refChain = [],
 }: {
   text: string;
   className?: string;
+  refChain?: readonly string[];
 }) {
   const [, navigate] = useLocation();
   const { open } = useRightPane();
@@ -115,6 +192,8 @@ export function StaticText({
           return <TextRun key={index} value={segment.value} />;
         if (segment.type === 'url')
           return <UrlLink key={index} url={segment.url} />;
+        if (segment.type === 'blockref')
+          return <BlockRef key={index} id={segment.id} chain={refChain} />;
         if (segment.type === 'tag') {
           return (
             <a

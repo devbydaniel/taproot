@@ -10,7 +10,7 @@ import {
   type Fetch,
   type GoogleEvent,
 } from './google.js';
-import { getCalendarSyncStatus } from './queries.js';
+import { getCalendarSyncStatus } from './calendarQueries.js';
 import { calendarEvents, calendarSync } from './schema.js';
 
 // Mirrors one Google calendar into calendar_events, read-only. This module is

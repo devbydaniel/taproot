@@ -57,6 +57,13 @@
       "when": 1795955084901,
       "tag": "0007_regular_black_crow",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "6",
+      "when": 1797803821704,
+      "tag": "0008_young_terror",
+      "breakpoints": true
     }
   ]
 }

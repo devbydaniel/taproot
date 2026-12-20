@@ -1481,3 +1481,167 @@ describe('doc blocks', () => {
     expect(await (await api.request('/docs/doc1')).text()).toBe('');
   });
 });
+
+describe('block references', () => {
+  const block = (
+    id: string,
+    pageId: string,
+    text: string,
+    parentId: string | null = null,
+  ): Op => ({
+    type: 'create_block',
+    id,
+    pageId,
+    parentId,
+    orderKey: id,
+    text,
+  });
+
+  const backlinkIds = (blockId: string) =>
+    (getZoomPayload(store, blockId)?.linkedRefs ?? []).flatMap(
+      (group) => group.rootIds,
+    );
+
+  it('lists the referencing blocks on the zoomed block, following edits', () => {
+    const home = setupPage('Home');
+    const notes = setupPage('Notes');
+    applyOps(store, [
+      block('target', home.id, 'the answer'),
+      block('r1', notes.id, 'see ((target))'),
+      block('r2', home.id, 'and ((target)) again ((target))'),
+    ]);
+    expect(backlinkIds('target').sort()).toEqual(['r1', 'r2']);
+
+    applyOps(store, [{ type: 'update_text', id: 'r1', text: 'no more' }]);
+    expect(backlinkIds('target')).toEqual(['r2']);
+
+    applyOps(store, [{ type: 'delete_block', id: 'r2' }]);
+    expect(backlinkIds('target')).toEqual([]);
+  });
+
+  it('counts references per block in page and zoom payloads', () => {
+    const home = setupPage('Home');
+    applyOps(store, [
+      block('a', home.id, 'alpha'),
+      block('b', home.id, 'beta'),
+      block('r1', home.id, '((a)) ((a)) ((b))'),
+      block('r2', home.id, '((a))'),
+    ]);
+    expect(getPagePayload(store, home.id)?.blockRefCounts).toEqual({
+      a: 2,
+      b: 1,
+    });
+    expect(getZoomPayload(store, 'a')?.blockRefCounts).toEqual({ a: 2 });
+  });
+
+  it('ships referenced blocks from other pages, nested ones included', () => {
+    const home = setupPage('Home');
+    const other = setupPage('Other');
+    applyOps(store, [
+      block('deep', other.id, 'deepest'),
+      block('mid', other.id, 'middle ((deep))'),
+      block('loop', other.id, 'self ((loop))'),
+      block('src', home.id, '((mid)) ((loop)) ((gone))'),
+    ]);
+    const payload = getPagePayload(store, home.id);
+    expect(payload?.referencedBlocks?.map((b) => b.id).sort()).toEqual([
+      'deep',
+      'loop',
+      'mid',
+    ]);
+  });
+
+  it('leaves blocks already in the payload out of referencedBlocks', () => {
+    const home = setupPage('Home');
+    applyOps(store, [
+      block('a', home.id, 'alpha'),
+      block('b', home.id, 'see ((a))'),
+    ]);
+    expect(getPagePayload(store, home.id)?.referencedBlocks).toEqual([]);
+  });
+
+  it('keeps references to a deleted block in the text but out of the payload', () => {
+    const home = setupPage('Home');
+    applyOps(store, [
+      block('a', home.id, 'alpha'),
+      block('b', home.id, 'see ((a))'),
+      { type: 'delete_block', id: 'a' },
+    ]);
+    const payload = getPagePayload(store, home.id);
+    expect(payload?.blocks.map((b) => b.text)).toEqual(['see ((a))']);
+    expect(payload?.referencedBlocks).toEqual([]);
+    expect(payload?.blockRefCounts).toEqual({});
+  });
+
+  it('indexes references to blocks that do not exist yet', () => {
+    const home = setupPage('Home');
+    applyOps(store, [block('r', home.id, 'early ((later))')]);
+    applyOps(store, [block('later', home.id, 'arrived')]);
+    expect(backlinkIds('later')).toEqual(['r']);
+  });
+
+  it('rebuilds the index via reindexTasks', () => {
+    const home = setupPage('Home');
+    applyOps(store, [
+      block('a', home.id, 'alpha'),
+      block('r', home.id, 'see ((a))'),
+    ]);
+    store.sqlite.prepare('DELETE FROM block_refs').run();
+    expect(backlinkIds('a')).toEqual([]);
+    reindexTasks(store);
+    expect(backlinkIds('a')).toEqual(['r']);
+  });
+
+  it('ships blocks referenced from tasks', () => {
+    const home = setupPage('Home');
+    const other = setupPage('Other');
+    applyOps(store, [
+      block('a', other.id, 'context'),
+      block('t', home.id, 'TODO follow up on ((a)) [[2026-11-24]]'),
+      {
+        type: 'update_text',
+        id: 't',
+        text: 'DONE follow up on ((a)) [[2026-11-24]]',
+      },
+      block('t2', home.id, 'TODO also ((a))'),
+    ]);
+    expect(getTaskList(store).referencedBlocks?.map((b) => b.id)).toEqual([
+      'a',
+    ]);
+    expect(
+      getDoneTasks(store, {
+        start: '2026-11-23',
+        end: '2026-11-30',
+      }).referencedBlocks?.map((b) => b.id),
+    ).toEqual(['a']);
+  });
+
+  it('GET /blocks/search finds text blocks containing every word', async () => {
+    const home = setupPage('Home');
+    applyOps(store, [
+      block('a', home.id, 'Quarterly planning meeting'),
+      block('b', home.id, 'planning the garden'),
+      block('c', home.id, '100% sure_thing'),
+    ]);
+    const api = createApi(store, vi.fn());
+    const search = async (q: string) => {
+      const res = await api.request(
+        `/blocks/search?q=${encodeURIComponent(q)}`,
+      );
+      expect(res.status).toBe(200);
+      const body = (await res.json()) as {
+        results: { block: { id: string }; page: { title: string } }[];
+      };
+      return body.results.map((result) => result.block.id).sort();
+    };
+
+    expect(await search('planning')).toEqual(['a', 'b']);
+    expect(await search('PLANNING meet')).toEqual(['a']);
+    // LIKE wildcards match literally
+    expect(await search('0%')).toEqual(['c']);
+    expect(await search('s_r')).toEqual([]);
+    expect(await search('e_th')).toEqual(['c']);
+    expect(await search('   ')).toEqual([]);
+    expect((await api.request('/blocks/search')).status).toBe(400);
+  });
+});

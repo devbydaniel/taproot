@@ -4,6 +4,7 @@ import { setCollapsed } from '@/actions';
 import { childrenOf, type OutlineCtx } from '@/lib/outline';
 import { useStore } from '@/store';
 import { cn } from '@/lib/utils';
+import { BlockRefCount } from './BlockRefCount';
 import { BulletLink } from './Bullet';
 import { ChatBlock } from './chat/ChatBlock';
 import { DocBlock } from './doc/DocBlock';
@@ -98,6 +99,7 @@ function BlockRow({
         ) : (
           <EditableBlockText block={block} ctx={ctx} origin={ctx.origin} />
         )}
+        <BlockRefCount blockId={block.id} />
       </div>
       {expanded && (
         <div className="ml-outline-guide border-l border-border pl-outline-indent">

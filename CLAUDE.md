@@ -1,6 +1,6 @@
 # Taproot
 
-Self-hosted fractal outliner (Roam-style): pages of nested blocks, `[[wikilinks]]` with linked references, tasks (TODO/NEXT/MAYB open, DONE/DROP closed), a daily-notes journal. TypeScript npm-workspaces monorepo.
+Self-hosted fractal outliner (Roam-style): pages of nested blocks, `[[wikilinks]]` with linked references, `((block references))` that show another block's text inline, tasks (TODO/NEXT/MAYB open, DONE/DROP closed), a daily-notes journal. TypeScript npm-workspaces monorepo.
 
 ## Commands
 
@@ -22,7 +22,7 @@ npm run calendar:token -w server   # mint the Google calendar refresh token (OAu
   - `schema.ts` — drizzle tables, **the single source of truth for the DB schema**
   - `drizzle/` — generated migrations, applied by `migrate()` in `db.ts` at startup
   - `ops.ts` — write path: op interpreter + derived-index upkeep
-  - `queries.ts` — read path: returns payload types from `shared/`
+  - `queries.ts` — read path: returns payload types from `shared/`; `blockRefQueries.ts` — its block-reference part (referenced blocks shipped with payloads, reference counts, block search); `calendarQueries.ts` — the read side of the calendar cache
   - `chatOps.ts`, `pinFolderOps.ts` — write side of chats and pin folders, run only from `applyOp` inside the `applyOps` transaction; `chatQueries.ts` — read side of chats. Read state: `chat_reads` holds per chat the `created_at` of the latest reply the user read, moved forward (never back) by the `mark_chat_seen` op and by user messages; a chat whose latest reply (assistant/error message) is newer needs attention (`attention` in `GET /api/chats`). The client marks an open, visible chat read (`useMarkChatSeen`)
   - `chatDispatch.ts` — delivers chat user messages to the assistant: a signed webhook to agentqueue after the op transaction commits (`onUserMessages` hook in `chatOps.ts`); agentqueue reports back via `POST /api/agent/chats/:chatId/activities`. Its own writes (working status, not-delivered notices) go through `applyOps`. Off unless `TAPROOT_AGENTQUEUE_URL` and `TAPROOT_AGENTQUEUE_SIGNING_SECRET` are set (`TAPROOT_AGENTQUEUE_TRIGGER` defaults to `taproot`)
   - `app.ts` — `/api` routes (`createApi`; the client's typed `hc<ApiType>` is inferred from it), no logic; `index.ts` — entry point: store, `/ws` broadcast, starts calendar sync and chat dispatch
@@ -49,8 +49,8 @@ Flow: client applies ops optimistically (`client/src/actions.ts` → `dispatch`)
 ## Invariants — do not break
 
 1. **All writes go through `applyOps`** (`server/src/ops.ts`). Never INSERT/UPDATE tables from anywhere else (`chatOps.ts`/`pinFolderOps.ts` run inside `applyOp`; `chatDispatch.ts`, `agent.ts`/`agentWrites.ts` and `seed.ts` call `applyOps` — not exceptions). Two documented exceptions: `reindexTasks`, and `calendarSync.ts`, the only writer of `calendar_events`/`calendar_sync` — an external cache of Google data, not user content. Store only the fields already in `calendar_events` (no descriptions, no attendees).
-2. **`refs` and `tasks` are derived state**, recomputed from block text on every create/update and rebuilt at startup by `reindexTasks`. Never written from `queries.ts`, never hand-edited. Block text is the source of truth.
-3. **Wikilink syntax lives only in `shared/src/wikilinks.ts`**; task-marker syntax only in `shared/src/tasks.ts` (a block is a task iff its text starts with one of `TASK_STATES` — `TODO`, `NEXT`, `MAYB`, `DONE`, `DROP` — and a space; open vs. closed via `isOpenTaskState`). Referenced pages are auto-created (`ensurePage`).
+2. **`refs`, `block_refs` and `tasks` are derived state**, recomputed from block text on every create/update and rebuilt at startup by `reindexTasks`. Never written from `queries.ts`, never hand-edited. Block text is the source of truth.
+3. **Wikilink and `((blockId))` block-reference syntax lives only in `shared/src/wikilinks.ts`**; task-marker syntax only in `shared/src/tasks.ts` (a block is a task iff its text starts with one of `TASK_STATES` — `TODO`, `NEXT`, `MAYB`, `DONE`, `DROP` — and a space; open vs. closed via `isOpenTaskState`). Referenced pages are auto-created (`ensurePage`); referenced blocks are not — a reference to a missing block stays in the text and renders as not found.
 4. **`shared/` stays pure** — importing Node or server modules there breaks the client.
 5. **Routes contain no logic**: parse/validate → call one server-module function → serialize (and broadcast the ops it returns).
 6. **Server functions take `store: Store` as the first argument**; tests use `createStore(':memory:')`.

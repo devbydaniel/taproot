@@ -34,7 +34,14 @@ export function renderedOffsetFromPoint(
   }
   if (!node || !container.contains(node)) return null;
 
-  const walker = document.createTreeWalker(container, NodeFilter.SHOW_TEXT);
+  // a ((block reference)) shows another block's text, which has no place in
+  // this block's raw text: renderedToRaw counts it as zero characters
+  const walker = document.createTreeWalker(container, NodeFilter.SHOW_TEXT, {
+    acceptNode: (text) =>
+      text.parentElement?.closest('[data-blockref]')
+        ? NodeFilter.FILTER_REJECT
+        : NodeFilter.FILTER_ACCEPT,
+  });
   let total = 0;
   let current: Node | null;
   while ((current = walker.nextNode())) {
@@ -45,15 +52,17 @@ export function renderedOffsetFromPoint(
 }
 
 /**
- * Map an offset in rendered text (page references shown as bare titles) back
- * to an offset in raw text (including link/tag markup). Clicks inside a page
- * reference map to the end of its raw form.
+ * Map an offset in rendered text (page references shown as bare titles, block
+ * references not counted) back to an offset in raw text (including link/tag
+ * markup). Clicks inside a page reference map to the end of its raw form.
  */
 export function renderedToRaw(rawText: string, renderedOffset: number): number {
   let rendered = 0;
   let raw = 0;
   for (const segment of segmentText(rawText)) {
-    if (segment.type === 'text' || segment.type === 'url') {
+    if (segment.type === 'blockref') {
+      raw += segment.raw.length;
+    } else if (segment.type === 'text' || segment.type === 'url') {
       const value = segment.type === 'text' ? segment.value : segment.url;
       if (renderedOffset <= rendered + value.length) {
         return raw + (renderedOffset - rendered);

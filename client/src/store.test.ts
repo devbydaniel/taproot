@@ -106,3 +106,80 @@ describe('chat read marks', () => {
     expect(useStore.getState().blocks).toBe(before);
   });
 });
+
+describe('block reference counts', () => {
+  const text = (id: string, value: string, patch: Partial<Block> = {}) =>
+    block(id, { kind: 'text', text: value, ...patch });
+  const counts = () => useStore.getState().blockRefCounts;
+
+  beforeEach(() => {
+    useStore.setState({ blocks: {}, blockRefCounts: {} });
+  });
+
+  it('follows text edits, creations and deletions, once per referencing block', () => {
+    const { applyOps } = useStore.getState();
+    applyOps([
+      {
+        type: 'create_block',
+        id: 'r1',
+        pageId: 'p1',
+        parentId: null,
+        orderKey: 'a0',
+        text: '((t)) ((t)) ((u))',
+      },
+    ]);
+    expect(counts()).toEqual({ t: 1, u: 1 });
+    applyOps([{ type: 'update_text', id: 'r1', text: '((t))' }]);
+    applyOps([{ type: 'update_text', id: 'r1', text: '((t))' }]);
+    expect(counts()).toEqual({ t: 1 });
+    applyOps([{ type: 'delete_block', id: 'r1' }]);
+    expect(counts()).toEqual({});
+  });
+
+  it('counts on top of server counts, and replays without double counting', () => {
+    const store = useStore.getState();
+    store.mergeBlocks([text('r1', 'plain')]);
+    store.setBlockRefCounts(['t'], { t: 2 });
+    const edit: Op = { type: 'update_text', id: 'r1', text: 'see ((t))' };
+    store.applyOps([edit]);
+    expect(counts()).toEqual({ t: 3 });
+
+    // a refetch resets the block to the server's text, then replays the edit
+    store.mergeBlocks([text('r1', 'plain')]);
+    store.setBlockRefCounts(['t'], { t: 2 });
+    store.applyOps([edit]);
+    expect(counts()).toEqual({ t: 3 });
+  });
+
+  it('drops the references of a deleted subtree and page', () => {
+    const store = useStore.getState();
+    store.mergeBlocks([
+      text('a', '((t))'),
+      text('b', '((t))', { parentId: 'a' }),
+      text('c', '((t))', { pageId: 'p2' }),
+    ]);
+    expect(counts()).toEqual({ t: 3 });
+    store.applyOps([{ type: 'delete_block', id: 'a' }]);
+    expect(counts()).toEqual({ t: 1 });
+    useStore.setState({
+      pages: [
+        {
+          id: 'p2',
+          title: 'P2',
+          createdAt: 0,
+          pinnedOrderKey: null,
+          pinnedFolderId: null,
+        },
+      ],
+    });
+    store.applyOps([{ type: 'delete_page', id: 'p2', title: 'P2' }]);
+    expect(counts()).toEqual({});
+  });
+
+  it('takes server counts for the given blocks only, clearing zeros', () => {
+    const store = useStore.getState();
+    store.setBlockRefCounts(['t', 'u'], { t: 2, u: 1 });
+    store.setBlockRefCounts(['u', 'v'], { v: 4 });
+    expect(counts()).toEqual({ t: 2, v: 4 });
+  });
+});

@@ -20,6 +20,10 @@ import {
 } from '@taproot/shared';
 import { useEffect, useRef } from 'react';
 import * as actions from '@/actions';
+import {
+  blockReferences,
+  makeBlockReferenceCompletionSource,
+} from '@/lib/blockRefEditor';
 import { useOpenChat, type OpenChat } from '@/lib/chats';
 import { siblingsOf, type OutlineCtx } from '@/lib/outline';
 import { cn } from '@/lib/utils';
@@ -437,17 +441,21 @@ export function BlockEditor({
           history(),
           keymap.of([...historyKeymap, ...defaultKeymap]),
           autocompletion({
-            override: structural
-              ? [
-                  pageReferenceCompletionSource,
-                  makeSlashCompletionSource(
-                    blockId,
-                    origin,
-                    () => openChatRef.current,
-                  ),
-                ]
-              : [pageReferenceCompletionSource],
+            override: [
+              pageReferenceCompletionSource,
+              makeBlockReferenceCompletionSource(blockId),
+              ...(structural
+                ? [
+                    makeSlashCompletionSource(
+                      blockId,
+                      origin,
+                      () => openChatRef.current,
+                    ),
+                  ]
+                : []),
+            ],
           }),
+          blockReferences,
           EditorView.lineWrapping,
           singleLine,
           EditorView.updateListener.of((update) => {
