@@ -29,8 +29,8 @@ interface Chip {
 
 /**
  * Agenda card at the top of a daily page: overdue tasks (shown on the real
- * today only, never a MAYB), tasks due on the displayed day, and open tasks
- * (TODO, NEXT, MAYB) from the page's own outline. Like PageTasks, membership
+ * today only, never a WAIT or MAYB), tasks due on the displayed day, and open
+ * tasks (TODO, NEXT, WAIT, MAYB) from the page's own outline. Like PageTasks, membership
  * is sticky while mounted: completing
  * a task strikes it through but keeps the row until the page is left. Each
  * block lives in exactly one section — the latest classification wins.

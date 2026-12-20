@@ -1,4 +1,5 @@
 import {
+  canBeOverdue,
   dailyDisplayLabel,
   daysUntilWeekday,
   formatClock,
@@ -23,10 +24,13 @@ import {
 } from '@/components/ui/popover';
 import { cn } from '@/lib/utils';
 
-/** A past date is overdue, except on a MAYB: that's a reminder to look again. */
+/** A past date is overdue, except on a WAIT or MAYB: that's a reminder to look again. */
 function isOverdue(text: string, dueDate: string | null, today: string) {
+  const state = parseTask(text)?.state;
   return (
-    dueDate !== null && dueDate < today && parseTask(text)?.state !== 'MAYB'
+    dueDate !== null &&
+    dueDate < today &&
+    (state === undefined || canBeOverdue(state))
   );
 }
 

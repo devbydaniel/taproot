@@ -15,6 +15,7 @@ const STATE_LABELS: Record<TaskState, string> = {
   DONE: 'Done',
   NEXT: 'Next',
   TODO: 'To do',
+  WAIT: 'Waiting',
   MAYB: 'Maybe',
   DROP: 'Dropped',
 };
@@ -22,6 +23,7 @@ const STATE_LABELS: Record<TaskState, string> = {
 const STATE_STYLES: Record<TaskState, string> = {
   TODO: 'border-muted-foreground/50 text-foreground',
   NEXT: 'border-transparent bg-primary text-primary-foreground',
+  WAIT: 'border-transparent bg-task-wait/15 text-task-wait',
   MAYB: 'border-dashed border-muted-foreground/50 text-muted-foreground',
   DONE: 'border-transparent bg-task-done/15 text-task-done',
   DROP: 'border-transparent bg-muted text-muted-foreground',
@@ -65,7 +67,9 @@ export function TaskStateChip({
       <DropdownMenuTrigger
         title="Change task state"
         onClick={(event) => event.stopPropagation()}
-        className="mr-1.5 translate-y-[-1px] rounded-[4px] align-middle outline-none hover:opacity-80 focus-visible:ring-2 focus-visible:ring-ring"
+        // inline-flex: the trigger is exactly as tall as the badge, so
+        // align-middle centres the badge itself, not a full line box
+        className="mr-1.5 inline-flex translate-y-[-1px] rounded-[4px] align-middle outline-none hover:opacity-80 focus-visible:ring-2 focus-visible:ring-ring"
       >
         <StateBadge state={state} />
       </DropdownMenuTrigger>

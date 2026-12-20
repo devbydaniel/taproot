@@ -4,16 +4,34 @@ import type { Block, TaskListItem, TaskTime } from './types.js';
 import { findPageReferences } from './wikilinks.js';
 
 /** Every task marker, in the order the state menu offers them. */
-export const TASK_STATES = ['DONE', 'NEXT', 'TODO', 'MAYB', 'DROP'] as const;
+export const TASK_STATES = [
+  'DONE',
+  'NEXT',
+  'TODO',
+  'WAIT',
+  'MAYB',
+  'DROP',
+] as const;
 export type TaskState = (typeof TASK_STATES)[number];
 
-/** Still to do: TODO, NEXT (the next actions) and MAYB (someday/maybe). */
-export const OPEN_TASK_STATES = ['TODO', 'NEXT', 'MAYB'] as const;
+/**
+ * Still to do: TODO, NEXT (the next actions), WAIT (waiting for someone
+ * else) and MAYB (someday/maybe).
+ */
+export const OPEN_TASK_STATES = ['TODO', 'NEXT', 'WAIT', 'MAYB'] as const;
 /** Finished: DONE, or DROP (decided against); both carry a completion time. */
 export const CLOSED_TASK_STATES = ['DONE', 'DROP'] as const;
 
 export function isOpenTaskState(state: TaskState): boolean {
   return (OPEN_TASK_STATES as readonly TaskState[]).includes(state);
+}
+
+/**
+ * True for the states whose past date makes them overdue: TODO and NEXT. On a
+ * WAIT or MAYB a date is only a reminder to look again; closed tasks are done.
+ */
+export function canBeOverdue(state: TaskState): boolean {
+  return state === 'TODO' || state === 'NEXT';
 }
 
 const TASK_RE = new RegExp(`^(${TASK_STATES.join('|')})(?: |$)`);
@@ -27,7 +45,7 @@ export function parseTask(
   return { state: match[1] as TaskState, rest: text.slice(match[0].length) };
 }
 
-/** True when the text is a task in an open state (TODO, NEXT, MAYB). */
+/** True when the text is a task in an open state (TODO, NEXT, WAIT, MAYB). */
 export function isOpenTask(text: string): boolean {
   const parsed = parseTask(text);
   return parsed !== null && isOpenTaskState(parsed.state);
@@ -40,7 +58,7 @@ export function withTaskState(text: string, state: TaskState | null): string {
   return state === null ? rest : `${state} ${rest}`;
 }
 
-/** Cmd-Enter cycle: plain → TODO → DONE → plain; NEXT/MAYB → DONE, DROP → plain. */
+/** Cmd-Enter cycle: plain → TODO → DONE → plain; NEXT/WAIT/MAYB → DONE, DROP → plain. */
 export function cycleTaskState(text: string): string {
   const parsed = parseTask(text);
   if (!parsed) return withTaskState(text, 'TODO');
@@ -213,6 +231,8 @@ export interface TaskBuckets {
   next: TaskListItem[];
   /** TODO/NEXT, dueDate > today — dueDate asc, then createdAt */
   upcoming: TaskListItem[];
+  /** every WAIT, dated or not — dueDate asc, undated last, then createdAt */
+  waiting: TaskListItem[];
   /** every MAYB, dated or not — dueDate asc, undated last, then createdAt */
   maybe: TaskListItem[];
 }
@@ -227,9 +247,18 @@ const byDueDate = (a: TaskListItem, b: TaskListItem) =>
 const byCreatedAt = (a: TaskListItem, b: TaskListItem) =>
   a.block.createdAt - b.block.createdAt;
 
+const byDueDateUndatedLast = (a: TaskListItem, b: TaskListItem) =>
+  a.dueDate === null || b.dueDate === null
+    ? a.dueDate === b.dueDate
+      ? byCreatedAt(a, b)
+      : a.dueDate === null
+        ? 1
+        : -1
+    : byDueDate(a, b);
+
 /**
- * Split open tasks into the Tasks-page tabs. MAYB is its own list and never
- * overdue. For TODO and NEXT a date always wins (dated = triaged); an undated
+ * Split open tasks into the Tasks-page tabs. WAIT and MAYB are lists of their
+ * own and never overdue. For TODO and NEXT a date always wins (dated = triaged); an undated
  * NEXT is a next action, an undated TODO without a page link is untriaged,
  * and an undated page-linked TODO belongs to its page, not the Tasks page,
  * and is dropped. Closed states bucket like TODO (callers pass open tasks).
@@ -240,9 +269,12 @@ export function bucketTasks(items: TaskListItem[], today: string): TaskBuckets {
   const todayItems: TaskListItem[] = [];
   const next: TaskListItem[] = [];
   const upcoming: TaskListItem[] = [];
+  const waiting: TaskListItem[] = [];
   const maybe: TaskListItem[] = [];
   for (const item of items) {
-    if (item.state === 'MAYB') {
+    if (item.state === 'WAIT') {
+      waiting.push(item);
+    } else if (item.state === 'MAYB') {
       maybe.push(item);
     } else if (item.dueDate !== null) {
       if (item.dueDate < today) overdue.push(item);
@@ -259,16 +291,17 @@ export function bucketTasks(items: TaskListItem[], today: string): TaskBuckets {
   todayItems.sort(byCreatedAt);
   next.sort(byCreatedAt);
   upcoming.sort(byDueDate);
-  maybe.sort((a, b) =>
-    a.dueDate === null || b.dueDate === null
-      ? a.dueDate === b.dueDate
-        ? byCreatedAt(a, b)
-        : a.dueDate === null
-          ? 1
-          : -1
-      : byDueDate(a, b),
-  );
-  return { inbox, overdue, today: todayItems, next, upcoming, maybe };
+  waiting.sort(byDueDateUndatedLast);
+  maybe.sort(byDueDateUndatedLast);
+  return {
+    inbox,
+    overdue,
+    today: todayItems,
+    next,
+    upcoming,
+    waiting,
+    maybe,
+  };
 }
 
 export interface AgendaBuckets {
@@ -283,7 +316,7 @@ export interface AgendaBuckets {
 /**
  * Buckets for the daily-page agenda widget. Overdue means an explicit past
  * date link only (undated tasks on old daily pages don't count), never for a
- * MAYB, and appears only when the displayed day is the real today; dueThisDay
+ * WAIT or MAYB (see canBeOverdue), and appears only when the displayed day is the real today; dueThisDay
  * follows the
  * displayed page, so past and future days show their own agenda. onPage walks
  * the page's blocks in document order — collapsed subtrees included — and
@@ -303,7 +336,7 @@ export function bucketAgenda(
     else if (
       pageTitle === today &&
       item.dueDate < today &&
-      item.state !== 'MAYB'
+      canBeOverdue(item.state)
     )
       overdue.push(item);
   }

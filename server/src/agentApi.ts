@@ -204,7 +204,7 @@ const routes = {
     path: '/tasks',
     operationId: 'listOpenTasks',
     summary:
-      'All open (TODO, NEXT, MAYB) tasks across the graph, grouped by page',
+      'All open (TODO, NEXT, WAIT, MAYB) tasks across the graph, grouped by page',
     responses: { 200: jsonResponse(agentTasksPayloadSchema, 'Open tasks') },
   }),
   journal: createRoute({

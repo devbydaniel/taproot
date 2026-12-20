@@ -31,8 +31,9 @@ describe('parseTask', () => {
     });
   });
 
-  it('parses the NEXT, MAYB and DROP markers', () => {
+  it('parses the NEXT, WAIT, MAYB and DROP markers', () => {
     expect(parseTask('NEXT call Anna')?.state).toBe('NEXT');
+    expect(parseTask('WAIT reply from Anna')?.state).toBe('WAIT');
     expect(parseTask('MAYB learn Go')?.state).toBe('MAYB');
     expect(parseTask('DROP old idea')).toEqual({
       state: 'DROP',
@@ -66,18 +67,19 @@ describe('withTaskState / cycleTaskState', () => {
     expect(cycleTaskState('DONE x')).toBe('x');
   });
 
-  it('cycles NEXT and MAYB to DONE, DROP to plain', () => {
+  it('cycles NEXT, WAIT and MAYB to DONE, DROP to plain', () => {
     expect(cycleTaskState('NEXT x')).toBe('DONE x');
+    expect(cycleTaskState('WAIT x')).toBe('DONE x');
     expect(cycleTaskState('MAYB x')).toBe('DONE x');
     expect(cycleTaskState('DROP x')).toBe('x');
   });
 });
 
 describe('isOpenTaskState', () => {
-  it('counts TODO, NEXT and MAYB as open, DONE and DROP as closed', () => {
+  it('counts TODO, NEXT, WAIT and MAYB as open, DONE and DROP as closed', () => {
     expect(
-      ['TODO', 'NEXT', 'MAYB'].map((s) => isOpenTaskState(s as never)),
-    ).toEqual([true, true, true]);
+      ['TODO', 'NEXT', 'WAIT', 'MAYB'].map((s) => isOpenTaskState(s as never)),
+    ).toEqual([true, true, true, true]);
     expect(isOpenTaskState('DONE')).toBe(false);
     expect(isOpenTaskState('DROP')).toBe(false);
   });
@@ -470,6 +472,30 @@ describe('bucketTasks', () => {
     expect(buckets.inbox).toHaveLength(0);
   });
 
+  it('puts every WAIT in waiting, dated or not, never overdue', () => {
+    const buckets = bucketTasks(
+      [
+        item('WAIT new', 2),
+        item('WAIT stale [[2026-07-01]]', 0),
+        item('WAIT old [[Project]]', 1),
+        item('WAIT later [[2026-08-01]]', 3),
+        item('WAIT today [[2026-07-12]]', 4),
+      ],
+      TODAY,
+    );
+    expect(texts(buckets.waiting)).toEqual([
+      'WAIT stale [[2026-07-01]]',
+      'WAIT today [[2026-07-12]]',
+      'WAIT later [[2026-08-01]]',
+      'WAIT old [[Project]]',
+      'WAIT new',
+    ]);
+    expect(buckets.overdue).toHaveLength(0);
+    expect(buckets.today).toHaveLength(0);
+    expect(buckets.upcoming).toHaveLength(0);
+    expect(buckets.inbox).toHaveLength(0);
+  });
+
   it('sorts maybe by date, undated last by createdAt', () => {
     const buckets = bucketTasks(
       [
@@ -625,6 +651,7 @@ describe('bucketAgenda', () => {
         blk('just a note'),
         blk('TODO open'),
         blk('NEXT next'),
+        blk('WAIT waiting'),
         blk('MAYB maybe'),
       ],
       TODAY,
@@ -633,7 +660,21 @@ describe('bucketAgenda', () => {
     expect(blockTexts(buckets.onPage)).toEqual([
       'TODO open',
       'NEXT next',
+      'WAIT waiting',
       'MAYB maybe',
+    ]);
+  });
+
+  it('shows a WAIT due this day but never as overdue', () => {
+    const buckets = bucketAgenda(
+      [item('WAIT stale [[2026-07-01]]'), item('WAIT today [[2026-07-12]]')],
+      [],
+      TODAY,
+      TODAY,
+    );
+    expect(buckets.overdue).toHaveLength(0);
+    expect(itemTexts(buckets.dueThisDay)).toEqual([
+      'WAIT today [[2026-07-12]]',
     ]);
   });
 

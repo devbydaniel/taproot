@@ -88,6 +88,7 @@ function TaskEventContent({
           closed
             ? 'border-muted-foreground bg-muted-foreground text-background hover:bg-muted-foreground/70'
             : 'border-primary bg-background hover:bg-primary/30',
+          state === 'WAIT' && 'border-task-wait',
           state === 'MAYB' && 'border-dashed border-muted-foreground',
         )}
       >
@@ -97,7 +98,8 @@ function TaskEventContent({
       <div
         className={cn(
           'min-w-0',
-          (closed || state === 'MAYB') && 'text-muted-foreground',
+          (closed || state === 'WAIT' || state === 'MAYB') &&
+            'text-muted-foreground',
         )}
       >
         <div className={cn('truncate font-medium', done && 'line-through')}>
