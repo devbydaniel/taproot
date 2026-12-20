@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.28.0](https://github.com/devbydaniel/taproot/compare/taproot-v0.27.0...taproot-v0.28.0) (2026-12-20)
+
+
+### Features
+
+* add ((block references)) that show another block's text inline ([5937139](https://github.com/devbydaniel/taproot/commit/5937139d9be5c7abe2fe352f6765bd3fc6a87459))
+* add a WAIT task state with its own Waiting tab ([#35](https://github.com/devbydaniel/taproot/issues/35)) ([a991a05](https://github.com/devbydaniel/taproot/commit/a991a05f50e76c8e583ffed59497d9b9d2f42374))
+* show the open tasks referencing a block in its zoom view ([#36](https://github.com/devbydaniel/taproot/issues/36)) ([e969ac0](https://github.com/devbydaniel/taproot/commit/e969ac09ffa935f26c13fc781783a77f1b8183e2))
+
+
+### Bug Fixes
+
+* centre the task state badge on its line ([a991a05](https://github.com/devbydaniel/taproot/commit/a991a05f50e76c8e583ffed59497d9b9d2f42374))
+* **deps:** update ws, cross-spawn and semver past known vulnerabilities ([c16b28b](https://github.com/devbydaniel/taproot/commit/c16b28b647d1ada06210a84fd1803cb26cbe8450))
+
 ## [0.27.0](https://github.com/devbydaniel/taproot/compare/taproot-v0.26.0...taproot-v0.27.0) (2026-11-29)
 
 
