@@ -67,7 +67,9 @@ export function TaskStateChip({
       <DropdownMenuTrigger
         title="Change task state"
         onClick={(event) => event.stopPropagation()}
-        className="mr-1.5 translate-y-[-1px] rounded-[4px] align-middle outline-none hover:opacity-80 focus-visible:ring-2 focus-visible:ring-ring"
+        // inline-flex: the trigger is exactly as tall as the badge, so
+        // align-middle centres the badge itself, not a full line box
+        className="mr-1.5 inline-flex translate-y-[-1px] rounded-[4px] align-middle outline-none hover:opacity-80 focus-visible:ring-2 focus-visible:ring-ring"
       >
         <StateBadge state={state} />
       </DropdownMenuTrigger>
