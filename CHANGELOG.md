@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.29.0](https://github.com/devbydaniel/taproot/compare/taproot-v0.28.0...taproot-v0.29.0) (2026-12-21)
+
+
+### Features
+
+* drag bullets to move blocks within an outline ([#37](https://github.com/devbydaniel/taproot/issues/37)) ([2b25fb1](https://github.com/devbydaniel/taproot/commit/2b25fb104c19ed371b6dec7f80910f7dd7aa1c3f))
+
 ## [0.28.0](https://github.com/devbydaniel/taproot/compare/taproot-v0.27.0...taproot-v0.28.0) (2026-12-20)
 
 
