@@ -1,4 +1,5 @@
 import type { Block } from '@taproot/shared';
+import { generateKeyBetween } from 'fractional-indexing';
 
 /**
  * The tree a view is showing: all blocks of `pageId`, rooted at `rootParentId`
@@ -99,4 +100,35 @@ export function subtreeIds(
     }
   }
   return doomed;
+}
+
+/**
+ * The order key that puts `blockId` after `afterId` (null = first) among the
+ * children of `parentId`; null when the move is a no-op or impossible (into
+ * its own subtree, or after a block that isn't a child of `parentId`).
+ */
+export function orderKeyForMove(
+  blocks: Record<string, Block>,
+  blockId: string,
+  parentId: string | null,
+  afterId: string | null,
+): string | null {
+  const block = blocks[blockId];
+  if (!block) return null;
+  if (parentId !== null && subtreeIds(blocks, blockId).has(parentId))
+    return null;
+  const current = siblingsOf(blocks, block);
+  const previous = current[current.findIndex((b) => b.id === blockId) - 1];
+  if (block.parentId === parentId && (previous?.id ?? null) === afterId)
+    return null;
+
+  const siblings = childrenOf(blocks, block.pageId, parentId).filter(
+    (b) => b.id !== blockId,
+  );
+  const at = siblings.findIndex((b) => b.id === afterId) + 1;
+  if (afterId !== null && at === 0) return null;
+  return generateKeyBetween(
+    siblings[at - 1]?.orderKey ?? null,
+    siblings[at]?.orderKey ?? null,
+  );
 }

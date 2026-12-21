@@ -1,3 +1,4 @@
+import { useDraggable } from '@dnd-kit/core';
 import type { Block } from '@taproot/shared';
 import { ChevronRight } from 'lucide-react';
 import { setCollapsed } from '@/actions';
@@ -10,18 +11,34 @@ import { ChatBlock } from './chat/ChatBlock';
 import { DocBlock } from './doc/DocBlock';
 import { DrawingBlock } from './drawing/DrawingBlock';
 import { EditableBlockText } from './EditableBlockText';
+import {
+  OutlineDnd,
+  outlineRowAttributes,
+  suppressClickAfterDrag,
+} from './OutlineDnd';
 
-export function OutlineTree({
-  parentId,
-  ctx,
-  forcedExpandedIds,
-  highlightedBlockId,
-}: {
+type TreeProps = {
   parentId: string | null;
   ctx: OutlineCtx;
   forcedExpandedIds?: ReadonlySet<string>;
   highlightedBlockId?: string;
-}) {
+};
+
+/** the root of a rendered outline; blocks can be dragged within it */
+export function OutlineTree(props: TreeProps) {
+  return (
+    <OutlineDnd>
+      <OutlineChildren {...props} />
+    </OutlineDnd>
+  );
+}
+
+function OutlineChildren({
+  parentId,
+  ctx,
+  forcedExpandedIds,
+  highlightedBlockId,
+}: TreeProps) {
   const blocks = useStore((s) => s.blocks);
   const children = childrenOf(blocks, ctx.pageId, parentId);
   return (
@@ -56,11 +73,18 @@ function BlockRow({
 
   const forceExpanded = forcedExpandedIds?.has(block.id) ?? false;
   const expanded = hasKids && (!block.collapsed || forceExpanded);
+  const { setNodeRef, setActivatorNodeRef, listeners, isDragging } =
+    useDraggable({ id: block.id });
 
   return (
-    <div>
+    <div className={cn(isDragging && 'opacity-40')}>
       <div
-        data-outline-block-id={block.id}
+        ref={setNodeRef}
+        {...outlineRowAttributes(
+          block.id,
+          block.parentId,
+          hasKids && !expanded,
+        )}
         className={cn(
           'group relative flex items-start gap-1.5 rounded-md py-[3px] transition-colors',
           highlightedBlockId === block.id && 'bg-accent ring-1 ring-ring/20',
@@ -80,36 +104,48 @@ function BlockRow({
             />
           </button>
         )}
-        <BulletLink
-          blockId={block.id}
-          ctx={ctx}
-          title="Zoom in"
-          collapsed={hasKids && !expanded}
-        />
-        {block.kind === 'drawing' ? (
-          <div className="min-w-0 flex-1 leading-6">
-            <DrawingBlock block={block} ctx={ctx} />
-          </div>
-        ) : block.kind === 'doc' ? (
-          <div className="min-w-0 flex-1 leading-6">
-            <DocBlock block={block} ctx={ctx} />
-          </div>
-        ) : block.kind === 'chat' ? (
-          <ChatBlock block={block} ctx={ctx} />
-        ) : (
-          <EditableBlockText block={block} ctx={ctx} origin={ctx.origin} />
-        )}
+        {/* the bullet doubles as the drag handle (mouse only, see OutlineDnd) */}
+        <div
+          ref={setActivatorNodeRef}
+          {...listeners}
+          onClickCapture={suppressClickAfterDrag}
+          className="shrink-0"
+        >
+          <BulletLink
+            blockId={block.id}
+            ctx={ctx}
+            title="Zoom in · drag to move"
+            collapsed={hasKids && !expanded}
+          />
+        </div>
+        <BlockBody block={block} ctx={ctx} />
         <BlockRefCount blockId={block.id} />
       </div>
       {expanded && (
         <div className="ml-outline-guide border-l border-border pl-outline-indent">
-          <OutlineTree
+          <OutlineChildren
             parentId={block.id}
             ctx={ctx}
             forcedExpandedIds={forcedExpandedIds}
             highlightedBlockId={highlightedBlockId}
           />
         </div>
+      )}
+    </div>
+  );
+}
+
+/** the row's content, by block kind */
+function BlockBody({ block, ctx }: { block: Block; ctx: OutlineCtx }) {
+  if (block.kind === 'chat') return <ChatBlock block={block} ctx={ctx} />;
+  if (block.kind === 'text')
+    return <EditableBlockText block={block} ctx={ctx} origin={ctx.origin} />;
+  return (
+    <div className="min-w-0 flex-1 leading-6">
+      {block.kind === 'drawing' ? (
+        <DrawingBlock block={block} ctx={ctx} />
+      ) : (
+        <DocBlock block={block} ctx={ctx} />
       )}
     </div>
   );
