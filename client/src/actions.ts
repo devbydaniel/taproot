@@ -22,6 +22,7 @@ import {
 import {
   childrenOf,
   hasChildren,
+  orderKeyForMove,
   siblingsOf,
   visibleOrder,
   type OutlineCtx,
@@ -411,6 +412,23 @@ export function outdentBlock(
   ]);
   setFocus({ blockId, cursor, origin: ctx.origin });
   return true;
+}
+
+/** Drag and drop: move a block (with its subtree) after `afterId` under `parentId` (null afterId = first child). */
+export function moveBlockTo(
+  blockId: string,
+  parentId: string | null,
+  afterId: string | null,
+) {
+  const orderKey = orderKeyForMove(
+    useStore.getState().blocks,
+    blockId,
+    parentId,
+    afterId,
+  );
+  if (orderKey === null) return;
+  flushText();
+  dispatch([{ type: 'move_block', id: blockId, parentId, orderKey }]);
 }
 
 /** Delete a block (subtree cascades), focusing the previous visible block. */
