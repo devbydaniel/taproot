@@ -21,17 +21,20 @@ import {
   findBlockReferences,
   findOpenBlockReference,
   formatBlockReference,
+  parseTask,
   plainText,
+  type TaskState,
 } from '@taproot/shared';
 import { api } from '@/lib/api';
 import { lookUpBlock } from '@/lib/blockRefs';
 import { referencedText, resolveBlockText } from '@/lib/blockText';
+import { taskBadgeClassName } from '@/lib/taskBadge';
 import { useStore } from '@/store';
 
 // ---------------------------------------------------------------------------
 // ((block references)) in the block editor: completion after `((`, and each
-// reference shown as its block's text — an atomic widget, so the cursor
-// steps over it and Backspace deletes it whole.
+// reference shown as its block's text (a task with its state badge) — an
+// atomic widget, so the cursor steps over it and Backspace deletes it whole.
 // ---------------------------------------------------------------------------
 
 const MAX_LABEL = 80;
@@ -39,32 +42,54 @@ const MAX_LABEL = 80;
 const truncate = (text: string) =>
   text.length > MAX_LABEL ? `${text.slice(0, MAX_LABEL)}…` : text;
 
-/** What a reference shows in the editor; null while the block isn't loaded. */
-function referenceLabel(id: string): string | null {
-  const text = resolveBlockText(id);
-  if (text === undefined) return null;
-  return truncate(plainText(text, resolveBlockText).trim() || 'empty block');
+/** What a reference shows in the editor: its text label, and its task state if a task. */
+interface ReferenceView {
+  label: string | null; // null while the block isn't loaded
+  state: TaskState | null;
+}
+
+function referenceView(id: string): ReferenceView {
+  const block = useStore.getState().blocks[id];
+  if (!block) return { label: null, state: null };
+  const text = plainText(referencedText(block), resolveBlockText).trim();
+  return {
+    label: truncate(text || 'empty block'),
+    state: parseTask(block.text)?.state ?? null,
+  };
 }
 
 class BlockRefWidget extends WidgetType {
   constructor(
     readonly id: string,
-    readonly label: string | null,
+    readonly view: ReferenceView,
   ) {
     super();
   }
 
   override eq(other: BlockRefWidget) {
-    return other.id === this.id && other.label === this.label;
+    return (
+      other.id === this.id &&
+      other.view.label === this.view.label &&
+      other.view.state === this.view.state
+    );
   }
 
   toDOM() {
-    const span = document.createElement('span');
-    span.className = 'border-b border-link/50 text-foreground';
-    if (this.label === null) span.classList.add('text-muted-foreground');
-    span.textContent = this.label ?? formatBlockReference('…');
-    span.title = formatBlockReference(this.id);
-    return span;
+    const { label, state } = this.view;
+    const wrapper = document.createElement('span');
+    wrapper.title = formatBlockReference(this.id);
+    if (state) {
+      const badge = document.createElement('span');
+      badge.className = `${taskBadgeClassName(state)} mr-1.5 translate-y-[-1px] align-middle`;
+      badge.textContent = state;
+      wrapper.append(badge);
+    }
+    const text = document.createElement('span');
+    text.className = 'border-b border-link/50 text-foreground';
+    if (label === null) text.classList.add('text-muted-foreground');
+    text.textContent = label ?? formatBlockReference('…');
+    wrapper.append(text);
+    return wrapper;
   }
 }
 
@@ -78,7 +103,7 @@ function buildDecorations(state: EditorState): DecorationSet {
       reference.from,
       reference.to,
       Decoration.replace({
-        widget: new BlockRefWidget(reference.id, referenceLabel(reference.id)),
+        widget: new BlockRefWidget(reference.id, referenceView(reference.id)),
       }),
     );
   }
@@ -99,7 +124,10 @@ const referenceDecorations = StateField.define<DecorationSet>({
 
 const labelsOf = (state: EditorState) =>
   findBlockReferences(state.doc.toString())
-    .map((reference) => referenceLabel(reference.id))
+    .map((reference) => {
+      const { label, state } = referenceView(reference.id);
+      return `${state ?? ''} ${label ?? ''}`;
+    })
     .join('\u0000');
 
 /** fetch the referenced blocks the store lacks; their arrival refreshes */

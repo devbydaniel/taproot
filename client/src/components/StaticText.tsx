@@ -14,6 +14,7 @@ import { referencedText } from '@/lib/blockText';
 import { useRightPane } from '@/lib/rightPane';
 import { shouldOpenInRightPane } from '@/lib/rightPaneGesture';
 import { cn } from '@/lib/utils';
+import { TaskStateChip } from './TaskStateChip';
 
 function faviconUrl(url: string): string | null {
   try {
@@ -92,6 +93,8 @@ const MAX_REF_DEPTH = 3;
 /**
  * A ((block reference)): the referenced block's live text, inline. Clicking
  * zooms into the block (Shift: side pane); page links inside stay links.
+ * A referenced task keeps its state chip, in front of the link: it changes
+ * the referenced task's state.
  * `chain` holds the blocks this one renders inside of — the host block, then
  * the enclosing references — so a cycle stops instead of recursing.
  */
@@ -111,6 +114,7 @@ function BlockRef({ id, chain }: { id: string; chain: readonly string[] }) {
   };
 
   let content: React.ReactNode;
+  let task: ReturnType<typeof parseTask> = null;
   if (target === 'missing') {
     content = <span className="italic">block not found</span>;
   } else if (
@@ -120,6 +124,7 @@ function BlockRef({ id, chain }: { id: string; chain: readonly string[] }) {
   ) {
     content = '…';
   } else {
+    task = parseTask(target.text);
     const text = referencedText(target);
     content =
       text.trim() === '' ? (
@@ -129,13 +134,14 @@ function BlockRef({ id, chain }: { id: string; chain: readonly string[] }) {
           text={text}
           refChain={[...chain, id]}
           className={cn(
-            parseTask(target.text)?.state === 'DONE' && 'line-through',
+            task?.state === 'DONE' && 'text-muted-foreground line-through',
+            task?.state === 'DROP' && 'text-muted-foreground',
           )}
         />
       );
   }
 
-  return (
+  const link = (
     <span
       data-blockref={id}
       role="link"
@@ -152,6 +158,13 @@ function BlockRef({ id, chain }: { id: string; chain: readonly string[] }) {
     >
       {content}
     </span>
+  );
+  if (!task) return link;
+  return (
+    <>
+      <TaskStateChip blockId={id} state={task.state} />
+      {link}
+    </>
   );
 }
 
