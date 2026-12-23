@@ -1,6 +1,5 @@
 import {
   bucketAgenda,
-  dailyDisplayLabel,
   isOpenTask,
   parseTask,
   taskDueDate,
@@ -12,7 +11,6 @@ import {
 } from '@taproot/shared';
 import { ChevronRight } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
-import { Link } from 'wouter';
 import { BlockContent } from '@/components/BlockContent';
 import { BulletLink } from '@/components/Bullet';
 import { TaskDatePill } from '@/components/TaskDatePill';
@@ -21,11 +19,6 @@ import { childrenOf, type OutlineCtx } from '@/lib/outline';
 import { installMergedBlocks } from '@/lib/offline/sync';
 import { cn } from '@/lib/utils';
 import { useStore } from '@/store';
-
-interface Chip {
-  href: string;
-  label: string;
-}
 
 /**
  * Agenda card at the top of a daily page: overdue tasks (shown on the real
@@ -115,33 +108,16 @@ export function DailyAgenda({
   }
 
   // rows render from the store only: deleted blocks and de-tasked text drop out
-  const taskRows = (
-    sticky: Map<string, TaskListItem>,
-    chip: (item: TaskListItem) => Chip | null,
-  ) =>
-    [...sticky.values()].flatMap((item) => {
-      const block = blocks[item.block.id];
+  const taskRows = (ids: Iterable<string>) =>
+    [...ids].flatMap((id) => {
+      const block = blocks[id];
       if (!block || !parseTask(block.text)) return [];
-      return [{ block, chip: chip(item) }];
+      return [block];
     });
 
-  const overdueRows = taskRows(everOverdue.current, (item) => ({
-    href: `/p/${item.page.id}`,
-    label: dailyDisplayLabel(item.page.title) ?? item.page.title,
-  }));
-  const dueRows = taskRows(everDue.current, (item) =>
-    item.page.id === pageId
-      ? null
-      : {
-          href: `/p/${item.page.id}`,
-          label: dailyDisplayLabel(item.page.title) ?? item.page.title,
-        },
-  );
-  const onPageRows = [...everOnPage.current].flatMap((id) => {
-    const block = blocks[id];
-    if (!block || !parseTask(block.text)) return [];
-    return [{ block, chip: null }];
-  });
+  const overdueRows = taskRows(everOverdue.current.keys());
+  const dueRows = taskRows(everDue.current.keys());
+  const onPageRows = taskRows(everOnPage.current);
 
   if (overdueRows.length + dueRows.length + onPageRows.length === 0) {
     return null;
@@ -188,7 +164,7 @@ function AgendaSection({
   origin,
 }: {
   title: string;
-  rows: { block: Block; chip: Chip | null }[];
+  rows: Block[];
   blocks: Record<string, Block>;
   expandedIds: Set<string>;
   onToggleExpanded: (blockId: string) => void;
@@ -196,7 +172,7 @@ function AgendaSection({
   origin?: string;
 }) {
   if (rows.length === 0) return null;
-  const openCount = rows.filter(({ block }) => isOpenTask(block.text)).length;
+  const openCount = rows.filter((block) => isOpenTask(block.text)).length;
   return (
     <div className="mb-4 last:mb-0">
       <h2
@@ -208,12 +184,11 @@ function AgendaSection({
         {title}
         {openCount > 0 && <span className="ml-2 font-normal">{openCount}</span>}
       </h2>
-      {rows.map(({ block, chip }) => (
+      {rows.map((block) => (
         <AgendaRow
           key={block.id}
           block={block}
           blocks={blocks}
-          chip={chip}
           expandedIds={expandedIds}
           onToggleExpanded={onToggleExpanded}
           origin={origin}
@@ -227,7 +202,6 @@ function AgendaSection({
 function AgendaRow({
   block,
   blocks,
-  chip = null,
   expandedIds,
   onToggleExpanded,
   origin,
@@ -235,7 +209,6 @@ function AgendaRow({
 }: {
   block: Block;
   blocks: Record<string, Block>;
-  chip?: Chip | null;
   expandedIds: Set<string>;
   onToggleExpanded: (blockId: string) => void;
   origin?: string;
@@ -277,15 +250,7 @@ function AgendaRow({
         <div className="min-w-0 flex-1 leading-6">
           <BlockContent block={block} />
         </div>
-        {taskRoot && <TaskDatePill block={block} />}
-        {chip && (
-          <Link
-            href={chip.href}
-            className="mt-[3px] max-w-32 shrink-0 truncate text-xs text-muted-foreground hover:text-link hover:underline"
-          >
-            {chip.label}
-          </Link>
-        )}
+        {taskRoot && <TaskDatePill block={block} iconOnly />}
       </div>
       {expanded && (
         <div className="ml-outline-guide border-l border-border pl-outline-indent">
