@@ -35,11 +35,11 @@ import {
   type AgentWrite,
   type PageTarget,
 } from './agentSchemas.js';
-import { berlinIso } from './berlinTime.js';
-import { getChatTranscript, listChats } from './chatQueries.js';
-import type { Store } from './db.js';
-import { blockRefSources } from './blockRefQueries.js';
-import { applyOps } from './ops.js';
+import { zonedIso } from '../core/zonedTime.js';
+import { getChatTranscript, listChats } from '../chat/chatQueries.js';
+import type { Store } from '../core/db.js';
+import { blockRefSources } from '../core/blockRefQueries.js';
+import { applyOps } from '../core/ops.js';
 import {
   childrenMap,
   getJournal,
@@ -49,8 +49,8 @@ import {
   linkedRefGroups,
   listPages,
   listPinFolders,
-} from './queries.js';
-import { blocks, pages, refs, tasks } from './schema.js';
+} from '../core/queries.js';
+import { blocks, pages, refs, tasks } from '../core/schema.js';
 
 // ---------------------------------------------------------------------------
 // Read side of the agent API: high-level, title-addressed functions for AI
@@ -457,7 +457,7 @@ const chatSummary = (chat: ChatListItem) => ({
   page: pageRef(chat.page),
   status: chat.status,
   messageCount: chat.messageCount,
-  lastActivityAt: berlinIso(chat.lastActivityAt),
+  lastActivityAt: zonedIso(chat.lastActivityAt),
 });
 
 /** Every chat, newest activity first, cut to `limit` (1-200, default 50). */
@@ -489,7 +489,7 @@ export function agentGetChat(
     messages: chat.messages.map((message) => ({
       role: message.role,
       text: message.text,
-      at: berlinIso(message.createdAt),
+      at: zonedIso(message.createdAt),
     })),
   };
 }

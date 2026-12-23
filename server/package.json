@@ -10,9 +10,10 @@
   },
   "scripts": {
     "dev": "tsx watch src/index.ts",
-    "start": "tsx src/index.ts",
+    "build": "node build.mjs",
+    "start": "node --enable-source-maps dist/index.mjs",
     "db:generate": "drizzle-kit generate",
-    "calendar:token": "tsx src/mintGoogleToken.ts"
+    "calendar:token": "tsx src/calendar/mintGoogleToken.ts"
   },
   "dependencies": {
     "@hono/node-server": "^1.13.7",
@@ -25,12 +26,13 @@
     "fractional-indexing": "^3.2.0",
     "hono": "^4.6.14",
     "nanoid": "^5.0.9",
-    "tsx": "^4.19.2",
     "zod": "4.6.7"
   },
   "devDependencies": {
     "@types/better-sqlite3": "^7.6.12",
-    "@types/node": "^22.10.2",
-    "drizzle-kit": "0.31.10"
+    "@types/node": "^24.19.5",
+    "drizzle-kit": "0.31.10",
+    "esbuild": "0.28.2",
+    "tsx": "4.23.16"
   }
 }

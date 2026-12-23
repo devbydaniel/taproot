@@ -1,7 +1,7 @@
 import { CHAT_REPLY_ROLES, type Op } from '@taproot/shared';
 import { and, eq, inArray, sql } from 'drizzle-orm';
-import type { Store } from './db.js';
-import { blocks, chatMessages, chatReads } from './schema.js';
+import type { Store } from '../core/db.js';
+import { blocks, chatMessages, chatReads } from '../core/schema.js';
 
 // Write side of chats, run only from applyOp (ops.ts) inside the applyOps
 // transaction (invariant 1). Read side: chatQueries.ts.

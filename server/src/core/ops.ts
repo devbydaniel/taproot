@@ -21,7 +21,7 @@ import {
   applyMarkChatSeen,
   notifyUserMessages,
   type NewUserMessage,
-} from './chatOps.js';
+} from '../chat/chatOps.js';
 import { applyPinFolderOp } from './pinFolderOps.js';
 import { blockRefs, blocks, pages, refs, tasks } from './schema.js';
 

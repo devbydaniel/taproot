@@ -5,16 +5,16 @@ import {
   agentGetBlock,
   agentGetChat,
   agentGetPage,
-} from './agent.js';
-import { createApi } from './app.js';
-import { createStore, type Store } from './db.js';
-import { applyOps, ensurePage, reindexTasks } from './ops.js';
+} from '../agent/agent.js';
+import { createApi } from '../app.js';
+import { createStore, type Store } from '../core/db.js';
+import { applyOps, ensurePage, reindexTasks } from '../core/ops.js';
 import {
   getChatMessages,
   getChatTranscript,
   listChats,
 } from './chatQueries.js';
-import { getTaskGroups, linkedRefGroups, listPages } from './queries.js';
+import { getTaskGroups, linkedRefGroups, listPages } from '../core/queries.js';
 
 let store: Store;
 

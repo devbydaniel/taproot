@@ -5,6 +5,7 @@ import {
   type BlockKind,
   type Op,
 } from '@taproot/shared';
+import { TIME_ZONE } from '../core/zonedTime.js';
 
 // ---------------------------------------------------------------------------
 // Shapes of the agent API, defined once as zod schemas like the op shapes:
@@ -50,7 +51,7 @@ export const fail = <S extends 400 | 404>(
 // (order is array order), never collapsed/timestamps, and drawing/doc/chat
 // payloads stay opaque (kind marks them, data and chat messages are withheld).
 // Timestamps appear in one place only: the chat reads (GET /chats,
-// GET /chat/{id}), as ISO 8601 in Europe/Berlin with offset.
+// GET /chat/{id}), as ISO 8601 with the offset of the server time zone.
 // ---------------------------------------------------------------------------
 
 export interface AgentBlockNode {
@@ -274,11 +275,11 @@ export const agentJournalPayloadSchema = z
   .openapi('JournalPayload');
 export type AgentJournalPayload = z.infer<typeof agentJournalPayloadSchema>;
 
-const berlinTimestamp = (what: string) =>
+const zonedTimestamp = (what: string) =>
   z
     .string()
     .describe(
-      `${what}: ISO 8601 in Europe/Berlin with offset, e.g. 2026-11-29T14:05:09+01:00`,
+      `${what}: ISO 8601 in ${TIME_ZONE} with offset, e.g. 2026-11-29T14:05:09+01:00`,
     );
 
 const agentChatSummarySchema = z.object({
@@ -291,7 +292,7 @@ const agentChatSummarySchema = z.object({
     .enum(['idle', 'working'])
     .describe('working: the assistant is running for this chat right now'),
   messageCount: z.number(),
-  lastActivityAt: berlinTimestamp(
+  lastActivityAt: zonedTimestamp(
     "The latest message, otherwise the chat block's creation",
   ),
 });
@@ -322,7 +323,7 @@ export const agentChatPayloadSchema = agentChatSummarySchema
                 'user: a message to the assistant; assistant: its answer (markdown); error, stopped: notices about a failed or stopped run',
               ),
             text: z.string(),
-            at: berlinTimestamp('When the message was stored'),
+            at: zonedTimestamp('When the message was stored'),
           })
           .openapi('ChatMessage'),
       )

@@ -23,10 +23,10 @@ import {
   agentSetTaskState,
   agentUpdateText,
 } from './agentWrites.js';
-import { createApi } from './app.js';
-import { createStore, type Store } from './db.js';
-import { applyOps, ensurePage } from './ops.js';
-import { getPagePayload, listPages } from './queries.js';
+import { createApi } from '../app.js';
+import { createStore, type Store } from '../core/db.js';
+import { applyOps, ensurePage } from '../core/ops.js';
+import { getPagePayload, listPages } from '../core/queries.js';
 
 let store: Store;
 

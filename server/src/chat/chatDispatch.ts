@@ -15,8 +15,8 @@ import {
   getChatStatus,
 } from './chatQueries.js';
 import { onUserMessages, type NewUserMessage } from './chatOps.js';
-import type { Store } from './db.js';
-import { applyOps } from './ops.js';
+import type { Store } from '../core/db.js';
+import { applyOps } from '../core/ops.js';
 
 // Delivers chat user messages to the assistant: a signed webhook to
 // agentqueue's taproot trigger, sent after the op transaction committed (the

@@ -48,7 +48,7 @@ import {
   agentSetTaskState,
   agentUpdateText,
 } from './agentWrites.js';
-import type { Store } from './db.js';
+import type { Store } from '../core/db.js';
 
 // ---------------------------------------------------------------------------
 // Route layer for /api/agent. Each createRoute definition is simultaneously

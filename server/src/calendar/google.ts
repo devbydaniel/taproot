@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { TIME_ZONE } from '../core/zonedTime.js';
 
 // Google OAuth + Calendar REST, read-only. Every response is validated at this
 // boundary; error messages carry Google's status and error code, never tokens.
@@ -201,7 +202,7 @@ export async function listEvents(
       orderBy: 'startTime',
       timeMin: new Date(query.timeMin).toISOString(),
       timeMax: new Date(query.timeMax).toISOString(),
-      timeZone: 'Europe/Berlin',
+      timeZone: TIME_ZONE,
       maxResults: '2500',
       fields: EVENT_FIELDS,
       ...(pageToken ? { pageToken } : {}),

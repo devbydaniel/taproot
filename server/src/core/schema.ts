@@ -144,7 +144,7 @@ export const calendarEvents = sqliteTable(
     // Google event id; recurring instances carry their own (singleEvents=true)
     id: text('id').primaryKey(),
     title: text('title').notNull(),
-    // epoch ms; all-day events start/end at Europe/Berlin midnight (end exclusive)
+    // epoch ms; all-day events start/end at midnight in TAPROOT_TIME_ZONE (end exclusive)
     startAt: integer('start_at').notNull(),
     endAt: integer('end_at').notNull(),
     allDay: integer('all_day', { mode: 'boolean' }).notNull(),
