@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.30.0](https://github.com/devbydaniel/taproot/compare/taproot-v0.29.0...taproot-v0.30.0) (2026-12-23)
+
+
+### Features
+
+* configurable server time zone, bundled server, one Node version ([#41](https://github.com/devbydaniel/taproot/issues/41)) ([1b5d59e](https://github.com/devbydaniel/taproot/commit/1b5d59e7feb74af24493d948b65b4d3b61f18bc0))
+* show the task state badge on block references to tasks ([#39](https://github.com/devbydaniel/taproot/issues/39)) ([d206f00](https://github.com/devbydaniel/taproot/commit/d206f00b0480938427c628ab5811fc64075b08e7))
+
 ## [0.29.0](https://github.com/devbydaniel/taproot/compare/taproot-v0.28.0...taproot-v0.29.0) (2026-12-21)
 
 
