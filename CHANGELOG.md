@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.31.0](https://github.com/devbydaniel/taproot/compare/taproot-v0.30.0...taproot-v0.31.0) (2026-12-23)
+
+
+### Features
+
+* drop the date chip and page label from task list rows ([#44](https://github.com/devbydaniel/taproot/issues/44)) ([a1455d8](https://github.com/devbydaniel/taproot/commit/a1455d89d0754a33f321b3afaec10cd17f4510e7))
+
+
+### Bug Fixes
+
+* **deps:** update es-toolkit past GHSA-mc5p-3gj7-h877 ([#42](https://github.com/devbydaniel/taproot/issues/42)) ([f3376e2](https://github.com/devbydaniel/taproot/commit/f3376e22263a3b54d5f6dfb26de3b3a9b6d747d3))
+
 ## [0.30.0](https://github.com/devbydaniel/taproot/compare/taproot-v0.29.0...taproot-v0.30.0) (2026-12-23)
 
 
