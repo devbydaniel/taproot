@@ -1,6 +1,5 @@
 import {
   bucketTasks,
-  dailyDisplayLabel,
   daysUntilWeekday,
   isDailyTitle,
   isOpenTaskState,
@@ -15,7 +14,7 @@ import {
 import { useHotkey } from '@tanstack/react-hotkeys';
 import { FileText, FolderInput, Plus } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Link, useLocation, useSearchParams } from 'wouter';
+import { useLocation, useSearchParams } from 'wouter';
 import {
   assignTaskToPage,
   rescheduleTask,
@@ -416,17 +415,12 @@ function TaskRow({
           </Button>
           <TaskDatePill
             block={item.block}
+            iconOnly
             open={picker === 'date'}
             onOpenChange={(open) =>
               open ? selection.openPicker(id, 'date') : selection.closePicker()
             }
           />
-          <Link
-            href={`/p/${item.page.id}`}
-            className="mt-[3px] max-w-32 shrink-0 truncate text-xs text-muted-foreground hover:text-link hover:underline"
-          >
-            {dailyDisplayLabel(item.page.title) ?? item.page.title}
-          </Link>
         </div>
       </PopoverAnchor>
       <PopoverContent

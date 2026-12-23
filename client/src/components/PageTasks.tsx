@@ -106,7 +106,7 @@ export function PageTasks({
               <BlockContent block={block} />
             </div>
             {/* schedule/reschedule, as on the Tasks page; open tasks only */}
-            {isOpenTask(block.text) && <TaskDatePill block={block} />}
+            {isOpenTask(block.text) && <TaskDatePill block={block} iconOnly />}
           </div>
         ))
       )}
