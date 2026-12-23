@@ -8,15 +8,15 @@ import { createHmac, timingSafeEqual } from 'node:crypto';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createApi } from './app.js';
+import { createApi } from '../app.js';
 import {
   createChatDispatch,
   loadChatDispatchConfig,
   type ChatDispatch,
 } from './chatDispatch.js';
 import { getChatMessages, getChatStatus } from './chatQueries.js';
-import { createStore, type Store } from './db.js';
-import { applyOps, ensurePage } from './ops.js';
+import { createStore, type Store } from '../core/db.js';
+import { applyOps, ensurePage } from '../core/ops.js';
 
 const SECRET = 'test-secret';
 

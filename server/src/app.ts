@@ -2,17 +2,17 @@ import { zValidator } from '@hono/zod-validator';
 import { opsRequestSchema, type ServerMessage } from '@taproot/shared';
 import { Hono, type Context } from 'hono';
 import { z } from 'zod';
-import { createAgentApi } from './agentApi.js';
+import { createAgentApi } from './agent/agentApi.js';
 import {
   createChatDispatch,
   type ChatDispatch,
   type ChatRequestResult,
-} from './chatDispatch.js';
-import { searchBlocks } from './blockRefQueries.js';
-import { getCalendarEvents } from './calendarQueries.js';
-import { getChatMessages, listChats } from './chatQueries.js';
-import type { Store } from './db.js';
-import { applyOps, ensurePage, saveDocMarkdown } from './ops.js';
+} from './chat/chatDispatch.js';
+import { searchBlocks } from './core/blockRefQueries.js';
+import { getCalendarEvents } from './calendar/calendarQueries.js';
+import { getChatMessages, listChats } from './chat/chatQueries.js';
+import type { Store } from './core/db.js';
+import { applyOps, ensurePage, saveDocMarkdown } from './core/ops.js';
 import {
   getDocMarkdown,
   getDoneTasks,
@@ -21,12 +21,12 @@ import {
   getZoomPayload,
   listPages,
   listPinFolders,
-} from './queries.js';
+} from './core/queries.js';
 
 // matches the update_data op's z.string().max(2_000_000) bound
 const MAX_DOC_BYTES = 2_000_000;
 
-// daily titles (Berlin dates for Google events), end exclusive; a year
+// daily titles (dates in the server time zone for Google events), end exclusive; a year
 // bounds the response size
 const dateRangeSchema = z
   .object({ start: z.iso.date(), end: z.iso.date() })

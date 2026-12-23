@@ -35,10 +35,10 @@ import {
   type ChatActivity,
   type MoveRequest,
 } from './agentSchemas.js';
-import type { Store } from './db.js';
-import { applyOps } from './ops.js';
-import { childrenMap, collectSubtree } from './queries.js';
-import { blocks } from './schema.js';
+import type { Store } from '../core/db.js';
+import { applyOps } from '../core/ops.js';
+import { childrenMap, collectSubtree } from '../core/queries.js';
+import { blocks } from '../core/schema.js';
 
 // ---------------------------------------------------------------------------
 // Write side of the agent API (read side: agent.ts, shapes: agentSchemas.ts).

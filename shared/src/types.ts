@@ -120,7 +120,7 @@ export interface CalendarEvent {
   id: string;
   /** '' when the event has no title */
   title: string;
-  /** all-day: YYYY-MM-DD; timed: ISO 8601 in Europe/Berlin with offset, e.g. 2026-11-26T14:00:00+01:00 */
+  /** all-day: YYYY-MM-DD; timed: ISO 8601 with the offset of the server time zone (TAPROOT_TIME_ZONE), e.g. 2026-11-26T14:00:00+01:00 */
   start: string;
   /** exclusive; same format as `start` */
   end: string;

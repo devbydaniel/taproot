@@ -1,7 +1,7 @@
 import { opsRequestSchema, type Op } from '@taproot/shared';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { agentGetPage } from './agent.js';
-import { createApi } from './app.js';
+import { agentGetPage } from '../agent/agent.js';
+import { createApi } from '../app.js';
 import { createStore, type Store } from './db.js';
 import { applyOps, ensurePage, reindexTasks } from './ops.js';
 import {

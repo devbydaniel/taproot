@@ -28,8 +28,10 @@ npm run typecheck
 
 ## Production / self-hosting
 
+Needs Node 24 or later.
+
 ```bash
-npm run build      # builds the client; the server serves client/dist
+npm run build      # builds the client and bundles the server (server/dist)
 npm start          # everything on :3000
 ```
 
@@ -39,6 +41,10 @@ Or with Docker:
 docker build -t taproot .
 docker run -p 3000:3000 -v taproot-data:/data taproot
 ```
+
+### Time zone
+
+`TAPROOT_TIME_ZONE` (an IANA name, default `Europe/Berlin`) sets the zone the server does date math in: the Google Calendar sync window, all-day event bounds, and the timestamps of the agent API. The browser shows daily notes and chat dates in its own zone.
 
 ### Google Calendar (optional)
 

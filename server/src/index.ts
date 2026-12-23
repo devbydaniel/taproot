@@ -5,18 +5,22 @@ import type { ServerMessage } from '@taproot/shared';
 import { Hono } from 'hono';
 import type { WSContext } from 'hono/ws';
 import { existsSync } from 'node:fs';
-import { relative } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { join, relative } from 'node:path';
 import { createApi } from './app.js';
-import { createCalendarSync, loadCalendarConfig } from './calendarSync.js';
-import { createChatDispatch, loadChatDispatchConfig } from './chatDispatch.js';
-import { createStore } from './db.js';
-import { reindexTasks } from './ops.js';
-import { seedIfEmpty } from './seed.js';
+import {
+  createCalendarSync,
+  loadCalendarConfig,
+} from './calendar/calendarSync.js';
+import {
+  createChatDispatch,
+  loadChatDispatchConfig,
+} from './chat/chatDispatch.js';
+import { createStore } from './core/db.js';
+import { reindexTasks } from './core/ops.js';
+import { seedIfEmpty } from './core/seed.js';
+import { serverRoot } from './paths.js';
 
-const dbPath =
-  process.env.TAPROOT_DB ??
-  fileURLToPath(new URL('../../data/taproot.db', import.meta.url));
+const dbPath = process.env.TAPROOT_DB ?? join(serverRoot, '../data/taproot.db');
 const store = createStore(dbPath);
 seedIfEmpty(store);
 reindexTasks(store); // heal derived indexes after syntax/index changes
@@ -58,7 +62,7 @@ if (calendarConfig) {
 }
 
 // serve the built client when present (production / docker)
-const clientDist = fileURLToPath(new URL('../../client/dist', import.meta.url));
+const clientDist = join(serverRoot, '../client/dist');
 if (existsSync(clientDist)) {
   const root = relative(process.cwd(), clientDist);
   app.use('*', serveStatic({ root }));
@@ -72,3 +76,11 @@ const server = serve({ fetch: app.fetch, port }, (info) => {
   );
 });
 injectWebSocket(server);
+
+// run as PID 1 in a container, node would ignore SIGTERM without a handler
+for (const signal of ['SIGINT', 'SIGTERM'] as const) {
+  process.on(signal, () => {
+    store.sqlite.close();
+    process.exit(0);
+  });
+}

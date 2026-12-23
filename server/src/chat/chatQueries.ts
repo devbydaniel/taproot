@@ -11,9 +11,9 @@ import {
   type Page,
 } from '@taproot/shared';
 import { and, asc, eq, inArray, sql } from 'drizzle-orm';
-import type { Store } from './db.js';
-import { ancestorChain } from './queries.js';
-import { blocks, chatMessages, chatReads, pages } from './schema.js';
+import type { Store } from '../core/db.js';
+import { ancestorChain } from '../core/queries.js';
+import { blocks, chatMessages, chatReads, pages } from '../core/schema.js';
 
 // Read side of chats, returning payload types from shared/ like queries.ts.
 // Write side: chatOps.ts.

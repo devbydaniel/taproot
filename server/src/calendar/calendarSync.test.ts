@@ -1,8 +1,8 @@
 import type { CalendarBroadcast, CalendarEventsPayload } from '@taproot/shared';
 import { createHash } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createApi } from './app.js';
-import { addDays, berlinIso, berlinMidnight } from './berlinTime.js';
+import { createApi } from '../app.js';
+import { addDays, zonedIso, zonedMidnight } from '../core/zonedTime.js';
 import {
   createCalendarSync,
   loadCalendarConfig,
@@ -10,7 +10,7 @@ import {
   syncWindow,
   type CalendarConfig,
 } from './calendarSync.js';
-import { createStore, type Store } from './db.js';
+import { createStore, type Store } from '../core/db.js';
 import { GOOGLE_TOKEN_URL, type Fetch } from './google.js';
 import { mintRefreshToken } from './googleOAuthLoopback.js';
 import { getCalendarEvents } from './calendarQueries.js';
@@ -143,19 +143,19 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-describe('berlinTime', () => {
+describe('zonedTime (default zone Europe/Berlin)', () => {
   it('finds Berlin midnight across both DST switches', () => {
-    expect(berlinMidnight('2026-03-29')).toBe(Date.parse('2026-03-28T23:00Z'));
-    expect(berlinMidnight('2026-03-30')).toBe(Date.parse('2026-03-29T22:00Z'));
-    expect(berlinMidnight('2026-10-25')).toBe(Date.parse('2026-10-24T22:00Z'));
-    expect(berlinMidnight('2026-10-26')).toBe(Date.parse('2026-10-25T23:00Z'));
+    expect(zonedMidnight('2026-03-29')).toBe(Date.parse('2026-03-28T23:00Z'));
+    expect(zonedMidnight('2026-03-30')).toBe(Date.parse('2026-03-29T22:00Z'));
+    expect(zonedMidnight('2026-10-25')).toBe(Date.parse('2026-10-24T22:00Z'));
+    expect(zonedMidnight('2026-10-26')).toBe(Date.parse('2026-10-25T23:00Z'));
   });
 
   it('formats instants with the Berlin offset', () => {
-    expect(berlinIso(Date.parse('2026-11-26T13:00:00Z'))).toBe(
+    expect(zonedIso(Date.parse('2026-11-26T13:00:00Z'))).toBe(
       '2026-11-26T14:00:00+01:00',
     );
-    expect(berlinIso(Date.parse('2026-07-01T22:30:00Z'))).toBe(
+    expect(zonedIso(Date.parse('2026-07-01T22:30:00Z'))).toBe(
       '2026-07-02T00:30:00+02:00',
     );
   });
@@ -168,8 +168,8 @@ describe('berlinTime', () => {
   it('spans Berlin today −7 days through today +56 days', () => {
     // 23:30 UTC on the 25th is already the 26th in Berlin
     const window = syncWindow(Date.parse('2026-11-25T23:30:00Z'));
-    expect(window.from).toBe(berlinMidnight('2026-11-19'));
-    expect(window.to).toBe(berlinMidnight('2027-01-22'));
+    expect(window.from).toBe(zonedMidnight('2026-11-19'));
+    expect(window.to).toBe(zonedMidnight('2027-01-22'));
   });
 });
 

@@ -1,7 +1,19 @@
-// Europe/Berlin calendar arithmetic for the Google sync, on top of Intl
-// (Node ships full ICU). Dates are YYYY-MM-DD strings, instants epoch ms.
+// Calendar arithmetic in the server's time zone (TAPROOT_TIME_ZONE, an IANA
+// name, default Europe/Berlin) for the Google sync and the agent API's
+// timestamps, on top of Intl (Node ships full ICU). Dates are YYYY-MM-DD
+// strings, instants epoch ms.
 
-const TIME_ZONE = 'Europe/Berlin';
+export const TIME_ZONE = loadTimeZone(process.env.TAPROOT_TIME_ZONE);
+
+function loadTimeZone(value: string | undefined): string {
+  const timeZone = value || 'Europe/Berlin';
+  try {
+    new Intl.DateTimeFormat('en-US', { timeZone });
+  } catch {
+    throw new Error(`TAPROOT_TIME_ZONE: unknown time zone "${timeZone}"`);
+  }
+  return timeZone;
+}
 
 const partsFormat = new Intl.DateTimeFormat('en-US', {
   timeZone: TIME_ZONE,
@@ -38,7 +50,7 @@ function wallClock(epochMs: number): WallClock {
   };
 }
 
-/** Berlin's UTC offset at the instant, in minutes (60 in winter, 120 in summer) */
+/** the zone's UTC offset at the instant, in minutes (Berlin: 60 in winter, 120 in summer) */
 function offsetMinutes(epochMs: number): number {
   const w = wallClock(epochMs);
   const asUtc = Date.UTC(
@@ -54,14 +66,14 @@ function offsetMinutes(epochMs: number): number {
 
 const pad = (n: number, width = 2) => String(n).padStart(width, '0');
 
-/** the Berlin calendar date of an instant */
-export function berlinDate(epochMs: number): string {
+/** the calendar date of an instant in the zone */
+export function zonedDate(epochMs: number): string {
   const w = wallClock(epochMs);
   return `${pad(w.year, 4)}-${pad(w.month)}-${pad(w.day)}`;
 }
 
-/** the instant a Berlin calendar date begins (midnight always exists: DST switches at 02:00/03:00) */
-export function berlinMidnight(date: string): number {
+/** the instant a calendar date begins in the zone (assumes midnight exists: DST switches elsewhere, as Berlin's at 02:00/03:00) */
+export function zonedMidnight(date: string): number {
   const [year = 0, month = 1, day = 1] = date.split('-').map(Number);
   const utcMidnight = Date.UTC(year, month - 1, day);
   // the offset at the guess can differ from the one at the answer only when a
@@ -70,8 +82,8 @@ export function berlinMidnight(date: string): number {
   return utcMidnight - offsetMinutes(guess) * 60_000;
 }
 
-/** ISO 8601 with the Berlin offset, e.g. 2026-11-26T14:00:00+01:00 */
-export function berlinIso(epochMs: number): string {
+/** ISO 8601 with the zone's offset, e.g. 2026-11-26T14:00:00+01:00 in Berlin */
+export function zonedIso(epochMs: number): string {
   const w = wallClock(epochMs);
   const offset = offsetMinutes(epochMs);
   const sign = offset < 0 ? '-' : '+';

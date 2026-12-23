@@ -4,9 +4,9 @@ import type {
   CalendarSyncStatus,
 } from '@taproot/shared';
 import { and, asc, eq, gt, lt } from 'drizzle-orm';
-import { berlinDate, berlinIso, berlinMidnight } from './berlinTime.js';
-import type { Store } from './db.js';
-import { calendarEvents, calendarSync } from './schema.js';
+import { zonedDate, zonedIso, zonedMidnight } from '../core/zonedTime.js';
+import type { Store } from '../core/db.js';
+import { calendarEvents, calendarSync } from '../core/schema.js';
 
 // Read side of the synced Google calendar (written by calendarSync.ts).
 
@@ -45,7 +45,8 @@ export function getCalendarSyncStatus(
 }
 
 /**
- * Cached Google events overlapping the Berlin dates [start, end) plus the
+ * Cached Google events overlapping the dates [start, end), in the server time
+ * zone, plus the
  * sync status. Empty until the configured calendar has synced once, so a
  * cache left by credentials since removed (or another calendar id) never shows.
  */
@@ -61,8 +62,8 @@ export function getCalendarEvents(
     .from(calendarEvents)
     .where(
       and(
-        lt(calendarEvents.startAt, berlinMidnight(range.end)),
-        gt(calendarEvents.endAt, berlinMidnight(range.start)),
+        lt(calendarEvents.startAt, zonedMidnight(range.end)),
+        gt(calendarEvents.endAt, zonedMidnight(range.start)),
       ),
     )
     .orderBy(asc(calendarEvents.startAt), asc(calendarEvents.id))
@@ -70,8 +71,8 @@ export function getCalendarEvents(
   const events = rows.map((row): CalendarEvent => ({
     id: row.id,
     title: row.title,
-    start: row.allDay ? berlinDate(row.startAt) : berlinIso(row.startAt),
-    end: row.allDay ? berlinDate(row.endAt) : berlinIso(row.endAt),
+    start: row.allDay ? zonedDate(row.startAt) : zonedIso(row.startAt),
+    end: row.allDay ? zonedDate(row.endAt) : zonedIso(row.endAt),
     allDay: row.allDay,
     status: row.status,
     meetLink: row.meetLink,

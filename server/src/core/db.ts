@@ -5,13 +5,13 @@ import {
 } from 'drizzle-orm/better-sqlite3';
 import { migrate } from 'drizzle-orm/better-sqlite3/migrator';
 import { mkdirSync } from 'node:fs';
-import { dirname } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { dirname, join } from 'node:path';
+import { serverRoot } from '../paths.js';
 import * as schema from './schema.js';
 
 // schema.ts is the single source of truth; DDL lives in generated migrations.
 // after changing schema.ts run: npm run db:generate -w server
-const migrationsFolder = fileURLToPath(new URL('../drizzle', import.meta.url));
+const migrationsFolder = join(serverRoot, 'drizzle');
 
 export interface Store {
   db: BetterSQLite3Database<typeof schema>;

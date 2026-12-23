@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { groupChatsByActivity, relativeTime } from './chatGroups';
 
+// the expectations below are written for Berlin days, whatever the test machine's zone
+const BERLIN = 'Europe/Berlin';
+
 const at = (iso: string) => Date.parse(iso);
 
 function chat(id: string, iso: string) {
@@ -10,7 +13,7 @@ function chat(id: string, iso: string) {
 /** label → chat ids, in order */
 function grouped(chats: ReturnType<typeof chat>[], nowIso: string) {
   return Object.fromEntries(
-    groupChatsByActivity(chats, at(nowIso)).map((group) => [
+    groupChatsByActivity(chats, at(nowIso), BERLIN).map((group) => [
       group.label,
       group.chats.map((c) => c.id),
     ]),
@@ -112,7 +115,7 @@ describe('groupChatsByActivity', () => {
 
 describe('relativeTime', () => {
   const now = at('2026-11-29T15:00:00Z');
-  const ago = (ms: number) => relativeTime(now - ms, now);
+  const ago = (ms: number) => relativeTime(now - ms, now, BERLIN);
 
   it('names minutes and hours within a day', () => {
     expect(ago(0)).toBe('just now');
@@ -136,15 +139,23 @@ describe('relativeTime', () => {
   it('counts Berlin calendar days, so yesterday is the day before today', () => {
     // now: 08:00 CET Nov 29; 30 hours back is 02:00 CET Nov 28 …
     const morning = at('2026-11-29T07:00:00Z');
-    expect(relativeTime(morning - 30 * 3_600_000, morning)).toBe('yesterday');
+    expect(relativeTime(morning - 30 * 3_600_000, morning, BERLIN)).toBe(
+      'yesterday',
+    );
     // … and 33 hours back is 23:00 CET Nov 27
-    expect(relativeTime(morning - 33 * 3_600_000, morning)).toBe('2 days ago');
+    expect(relativeTime(morning - 33 * 3_600_000, morning, BERLIN)).toBe(
+      '2 days ago',
+    );
   });
 
   it('says at least yesterday after 24 hours on the 25-hour DST day', () => {
     // 00:30 CEST to 23:30 CET, both on Oct 25
     expect(
-      relativeTime(at('2026-10-24T22:30:00Z'), at('2026-10-25T22:30:00Z')),
+      relativeTime(
+        at('2026-10-24T22:30:00Z'),
+        at('2026-10-25T22:30:00Z'),
+        BERLIN,
+      ),
     ).toBe('yesterday');
   });
 

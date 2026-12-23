@@ -1,7 +1,7 @@
 import type { CalendarBroadcast } from '@taproot/shared';
 import { and, asc, gt, lt, ne } from 'drizzle-orm';
-import { addDays, berlinDate, berlinMidnight } from './berlinTime.js';
-import type { Store } from './db.js';
+import { addDays, zonedDate, zonedMidnight } from '../core/zonedTime.js';
+import type { Store } from '../core/db.js';
 import {
   GoogleApiError,
   listEvents,
@@ -11,7 +11,7 @@ import {
   type GoogleEvent,
 } from './google.js';
 import { getCalendarSyncStatus } from './calendarQueries.js';
-import { calendarEvents, calendarSync } from './schema.js';
+import { calendarEvents, calendarSync } from '../core/schema.js';
 
 // Mirrors one Google calendar into calendar_events, read-only. This module is
 // the only writer of calendar_events and calendar_sync — the second
@@ -74,12 +74,12 @@ interface SyncWindow {
   to: number;
 }
 
-/** Berlin today −7 days through today +56 days, whole days */
+/** today −7 days through today +56 days, whole days */
 export function syncWindow(now: number): SyncWindow {
-  const today = berlinDate(now);
+  const today = zonedDate(now);
   return {
-    from: berlinMidnight(addDays(today, -DAYS_BACK)),
-    to: berlinMidnight(addDays(today, DAYS_AHEAD + 1)),
+    from: zonedMidnight(addDays(today, -DAYS_BACK)),
+    to: zonedMidnight(addDays(today, DAYS_AHEAD + 1)),
   };
 }
 
@@ -100,8 +100,8 @@ function eventSpan(
   const { start, end } = event;
   if (start?.date && end?.date) {
     return {
-      startAt: berlinMidnight(start.date),
-      endAt: berlinMidnight(end.date),
+      startAt: zonedMidnight(start.date),
+      endAt: zonedMidnight(end.date),
       allDay: true,
     };
   }

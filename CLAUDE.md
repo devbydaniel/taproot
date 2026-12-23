@@ -18,17 +18,19 @@ npm run calendar:token -w server   # mint the Google calendar refresh token (OAu
 ## Layout
 
 - `shared/` — the domain core, pure (no Node APIs, no DB, no HTTP — it runs in the browser too): op schemas (`ops.ts`), entity/payload types (`types.ts`), wikilink parsing, task parsing (+ recurrence, `<…>` tokens, date suggestions), daily-title logic, chat and pin-tree helpers. Source-only package, imported as `@taproot/shared`.
-- `server/` — Hono + `@hono/node-ws`, SQLite via drizzle (`better-sqlite3`, synchronous). Runs with `tsx`, no build step.
-  - `schema.ts` — drizzle tables, **the single source of truth for the DB schema**
-  - `drizzle/` — generated migrations, applied by `migrate()` in `db.ts` at startup
-  - `ops.ts` — write path: op interpreter + derived-index upkeep
-  - `queries.ts` — read path: returns payload types from `shared/`; `blockRefQueries.ts` — its block-reference part (referenced blocks shipped with payloads, reference counts, block search); `calendarQueries.ts` — the read side of the calendar cache
-  - `chatOps.ts`, `pinFolderOps.ts` — write side of chats and pin folders, run only from `applyOp` inside the `applyOps` transaction; `chatQueries.ts` — read side of chats. Read state: `chat_reads` holds per chat the `created_at` of the latest reply the user read, moved forward (never back) by the `mark_chat_seen` op and by user messages; a chat whose latest reply (assistant/error message) is newer needs attention (`attention` in `GET /api/chats`). The client marks an open, visible chat read (`useMarkChatSeen`)
-  - `chatDispatch.ts` — delivers chat user messages to the assistant: a signed webhook to agentqueue after the op transaction commits (`onUserMessages` hook in `chatOps.ts`); agentqueue reports back via `POST /api/agent/chats/:chatId/activities`. Its own writes (working status, not-delivered notices) go through `applyOps`. Off unless `TAPROOT_AGENTQUEUE_URL` and `TAPROOT_AGENTQUEUE_SIGNING_SECRET` are set (`TAPROOT_AGENTQUEUE_TRIGGER` defaults to `taproot`)
-  - `app.ts` — `/api` routes (`createApi`; the client's typed `hc<ApiType>` is inferred from it), no logic; `index.ts` — entry point: store, `/ws` broadcast, starts calendar sync and chat dispatch
-  - `agent.ts` (read side), `agentWrites.ts` (write side, via `applyOps`), `agentSchemas.ts` (zod shapes), `agentApi.ts` (routes) — title-addressed HTTP API for AI agents, mounted at `/api/agent`; the `createRoute` definitions generate the OpenAPI schema at `/api/agent/openapi.json`
-  - `seed.ts` — seeds an empty DB at startup via `applyOps`
-  - `calendarSync.ts` — read-only mirror of a Google calendar into `calendar_events` (every 5 min, today −7 … +56 days); `google.ts` is its HTTP client, `berlinTime.ts` its Europe/Berlin date math; `mintGoogleToken.ts` + `googleOAuthLoopback.ts` back `calendar:token`. Off unless `TAPROOT_GOOGLE_CLIENT_ID`, `TAPROOT_GOOGLE_CLIENT_SECRET` and `TAPROOT_GOOGLE_REFRESH_TOKEN` are set (`TAPROOT_GOOGLE_CALENDAR_ID` defaults to `primary`)
+- `server/` — Hono + `@hono/node-ws`, SQLite via drizzle (`better-sqlite3`, synchronous). Dev and tests run the TypeScript source with `tsx`/vitest; `npm run build -w server` bundles it with esbuild (`build.mjs`, `@taproot/shared` included, only `better-sqlite3` external) into `dist/index.mjs`, which production runs with plain `node`. `src/` is grouped by feature:
+  - `index.ts` — entry point: store, `/ws` broadcast, starts calendar sync and chat dispatch, closes the DB on SIGTERM; `app.ts` — `/api` routes (`createApi`; the client's typed `hc<ApiType>` is inferred from it), no logic; `paths.ts` — `serverRoot`, the base of every on-disk path (migrations, DB, client dist), valid from source and bundle alike: never resolve paths from a nested module's `import.meta.url`
+  - `core/` — the outliner itself:
+    - `schema.ts` — drizzle tables, **the single source of truth for the DB schema**; `db.ts` — `createStore`, applies the generated migrations in `server/drizzle/` at startup
+    - `ops.ts` — write path: op interpreter + derived-index upkeep; `pinFolderOps.ts` — write side of pin folders, run only from `applyOp` inside the `applyOps` transaction
+    - `queries.ts` — read path: returns payload types from `shared/`; `blockRefQueries.ts` — its block-reference part (referenced blocks shipped with payloads, reference counts, block search)
+    - `seed.ts` — seeds an empty DB at startup via `applyOps`
+    - `zonedTime.ts` — date math in the server's time zone (`TAPROOT_TIME_ZONE`, IANA name, default `Europe/Berlin`) for the calendar sync and the agent API's timestamps
+  - `chat/` — chats with the assistant:
+    - `chatOps.ts` — write side, run only from `applyOp` inside the `applyOps` transaction; `chatQueries.ts` — read side. Read state: `chat_reads` holds per chat the `created_at` of the latest reply the user read, moved forward (never back) by the `mark_chat_seen` op and by user messages; a chat whose latest reply (assistant/error message) is newer needs attention (`attention` in `GET /api/chats`). The client marks an open, visible chat read (`useMarkChatSeen`)
+    - `chatDispatch.ts` — delivers chat user messages to the assistant: a signed webhook to agentqueue after the op transaction commits (`onUserMessages` hook in `chatOps.ts`); agentqueue reports back via `POST /api/agent/chats/:chatId/activities`. Its own writes (working status, not-delivered notices) go through `applyOps`. Off unless `TAPROOT_AGENTQUEUE_URL` and `TAPROOT_AGENTQUEUE_SIGNING_SECRET` are set (`TAPROOT_AGENTQUEUE_TRIGGER` defaults to `taproot`)
+  - `agent/` — `agent.ts` (read side), `agentWrites.ts` (write side, via `applyOps`), `agentSchemas.ts` (zod shapes), `agentApi.ts` (routes) — title-addressed HTTP API for AI agents, mounted at `/api/agent`; the `createRoute` definitions generate the OpenAPI schema at `/api/agent/openapi.json`
+  - `calendar/` — `calendarSync.ts` — read-only mirror of a Google calendar into `calendar_events` (every 5 min, today −7 … +56 days); `calendarQueries.ts` — the read side of the cache; `google.ts` is its HTTP client; `mintGoogleToken.ts` + `googleOAuthLoopback.ts` back `calendar:token`. Off unless `TAPROOT_GOOGLE_CLIENT_ID`, `TAPROOT_GOOGLE_CLIENT_SECRET` and `TAPROOT_GOOGLE_REFRESH_TOKEN` are set (`TAPROOT_GOOGLE_CALENDAR_ID` defaults to `primary`)
 - `client/` — Vite + React 19 + Tailwind 4 (design tokens in `index.css` — all colors/spacing come from there, never hardcode), zustand store, CodeMirror 6.
   - `src/store.ts` — zustand store + the client op reducers (`applyOpTo*`); `src/actions.ts` — op-emitting actions; `src/lib/api.ts` — HTTP client; `src/lib/offline/` — durable op queue + read cache
   - `src/components/ui/` — vendored shadcn/ui components (excluded from eslint/jscpd/knip; edit freely but keep diffs against upstream minimal)
@@ -48,7 +50,7 @@ Flow: client applies ops optimistically (`client/src/actions.ts` → `dispatch`)
 
 ## Invariants — do not break
 
-1. **All writes go through `applyOps`** (`server/src/ops.ts`). Never INSERT/UPDATE tables from anywhere else (`chatOps.ts`/`pinFolderOps.ts` run inside `applyOp`; `chatDispatch.ts`, `agent.ts`/`agentWrites.ts` and `seed.ts` call `applyOps` — not exceptions). Two documented exceptions: `reindexTasks`, and `calendarSync.ts`, the only writer of `calendar_events`/`calendar_sync` — an external cache of Google data, not user content. Store only the fields already in `calendar_events` (no descriptions, no attendees).
+1. **All writes go through `applyOps`** (`server/src/core/ops.ts`). Never INSERT/UPDATE tables from anywhere else (`chatOps.ts`/`pinFolderOps.ts` run inside `applyOp`; `chatDispatch.ts`, `agent.ts`/`agentWrites.ts` and `seed.ts` call `applyOps` — not exceptions). Two documented exceptions: `reindexTasks`, and `calendarSync.ts`, the only writer of `calendar_events`/`calendar_sync` — an external cache of Google data, not user content. Store only the fields already in `calendar_events` (no descriptions, no attendees).
 2. **`refs`, `block_refs` and `tasks` are derived state**, recomputed from block text on every create/update and rebuilt at startup by `reindexTasks`. Never written from `queries.ts`, never hand-edited. Block text is the source of truth.
 3. **Wikilink and `((blockId))` block-reference syntax lives only in `shared/src/wikilinks.ts`**; task-marker syntax only in `shared/src/tasks.ts` (a block is a task iff its text starts with one of `TASK_STATES` — `TODO`, `NEXT`, `WAIT`, `MAYB`, `DONE`, `DROP` — and a space; open vs. closed via `isOpenTaskState`). Referenced pages are auto-created (`ensurePage`); referenced blocks are not — a reference to a missing block stays in the text and renders as not found.
 4. **`shared/` stays pure** — importing Node or server modules there breaks the client.
@@ -61,20 +63,20 @@ Flow: client applies ops optimistically (`client/src/actions.ts` → `dispatch`)
 ## Recipe: add a new write operation
 
 1. Add a variant to `opSchema` in `shared/src/ops.ts` — the `Op` type updates by inference.
-2. The compiler now errors at every site that must handle it (exhaustive `op satisfies never` switches): implement it in `applyOp` (`server/src/ops.ts`) or the group handler it delegates to (`applyPageOp`, `applyPinFolderOp` in `pinFolderOps.ts`, chat ops in `chatOps.ts`), and in the client reducers (`applyOpToBlocks` and its siblings in `client/src/store.ts`).
+2. The compiler now errors at every site that must handle it (exhaustive `op satisfies never` switches): implement it in `applyOp` (`server/src/core/ops.ts`) or the group handler it delegates to (`applyPageOp`, `applyPinFolderOp` in `pinFolderOps.ts`, chat ops in `chatOps.ts`), and in the client reducers (`applyOpToBlocks` and its siblings in `client/src/store.ts`).
 3. If the op writes block text, keep `updateRefs` + `updateTaskIndex` in the loop.
 4. Emit it from a client action (`client/src/actions.ts`) via `dispatch` — persistence, validation, and broadcast come for free.
-5. Test in `server/src/ops.test.ts` through `applyOps` + a query function.
+5. Test in `server/src/core/ops.test.ts` through `applyOps` + a query function.
 
 ## Recipe: add a new read view
 
 1. Payload type in `shared/src/types.ts`.
-2. Query function in `server/src/queries.ts` (chat views: `chatQueries.ts`) returning it (batched queries, invariant 8).
+2. Query function in `server/src/core/queries.ts` (chat views: `chat/chatQueries.ts`) returning it (batched queries, invariant 8).
 3. Route in `server/src/app.ts` (thin, invariant 5).
 4. Client fetch in `client/src/lib/api.ts`.
-5. Test in `server/src/ops.test.ts` (chats: `chats.test.ts`): write ops, assert on the query result.
+5. Test in `server/src/core/ops.test.ts` (chats: `chat/chats.test.ts`): write ops, assert on the query result.
 
-Agent API views instead: zod shape in `agentSchemas.ts`, function in `agent.ts`, `createRoute` in `agentApi.ts`, test in `agent.test.ts`.
+Agent API views instead (all in `server/src/agent/`): zod shape in `agentSchemas.ts`, function in `agent.ts`, `createRoute` in `agentApi.ts`, test in `agent.test.ts`.
 
 ## Conventions
 
