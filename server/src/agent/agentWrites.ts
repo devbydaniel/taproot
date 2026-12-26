@@ -37,6 +37,7 @@ import {
 } from './agentSchemas.js';
 import type { Store } from '../core/db.js';
 import { applyOps } from '../core/ops.js';
+import { zonedToday } from '../core/zonedTime.js';
 import { childrenMap, collectSubtree } from '../core/queries.js';
 import { blocks } from '../core/schema.js';
 
@@ -159,7 +160,7 @@ function resolveAppendTarget(
 export function agentAppend(
   store: Store,
   body: AppendRequest,
-  now: Date = new Date(),
+  now: Date = zonedToday(),
 ): AgentWrite<AgentAppendResult> | AgentFailure {
   const target = resolveAppendTarget(store, body, now);
   if (isFailure(target)) return target;
@@ -204,7 +205,7 @@ export function agentSetTaskState(
   store: Store,
   id: string,
   state: TaskState | 'none',
-  now: Date = new Date(),
+  now: Date = zonedToday(),
 ): AgentWrite<AgentTaskResult> | AgentFailure<404> {
   const block = getBlock(store, id);
   if (!block) return blockNotFound(id);

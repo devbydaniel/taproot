@@ -35,7 +35,7 @@ import {
   type AgentWrite,
   type PageTarget,
 } from './agentSchemas.js';
-import { zonedIso } from '../core/zonedTime.js';
+import { zonedIso, zonedToday } from '../core/zonedTime.js';
 import { getChatTranscript, listChats } from '../chat/chatQueries.js';
 import type { Store } from '../core/db.js';
 import { blockRefSources } from '../core/blockRefQueries.js';
@@ -176,7 +176,7 @@ const pageRef = (page: Page) => ({ id: page.id, title: page.title });
 
 export function agentOverview(
   store: Store,
-  now: Date = new Date(),
+  now: Date = zonedToday(),
 ): AgentOverview {
   const counts = new Map(
     store.db
@@ -316,7 +316,7 @@ export function agentGetPage(
   store: Store,
   target: PageTarget,
   since?: string,
-  now: Date = new Date(),
+  now: Date = zonedToday(),
 ): AgentWrite<AgentPagePayload> | AgentFailure<400> {
   const title = resolveTargetTitle(target, now);
   if (isFailure(title)) return title;
@@ -392,7 +392,7 @@ export function agentPageRefs(
   store: Store,
   target: PageTarget,
   since?: string,
-  now: Date = new Date(),
+  now: Date = zonedToday(),
 ): AgentPageRefsPayload | AgentFailure<400> {
   const title = resolveTargetTitle(target, now);
   if (isFailure(title)) return title;
@@ -409,7 +409,7 @@ export function agentPageTasks(
   store: Store,
   target: PageTarget,
   state: AgentTaskStateFilter = 'open',
-  now: Date = new Date(),
+  now: Date = zonedToday(),
 ): AgentPageTasksPayload | AgentFailure<400> {
   const title = resolveTargetTitle(target, now);
   if (isFailure(title)) return title;

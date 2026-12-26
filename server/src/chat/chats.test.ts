@@ -16,6 +16,11 @@ import {
 } from './chatQueries.js';
 import { getTaskGroups, linkedRefGroups, listPages } from '../core/queries.js';
 
+// read once, when zonedTime.ts loads
+vi.hoisted(() => {
+  process.env.TAPROOT_TIME_ZONE = 'Europe/Berlin';
+});
+
 let store: Store;
 
 beforeEach(() => {
