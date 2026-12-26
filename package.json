@@ -3,6 +3,7 @@
   "private": true,
   "version": "0.31.0",
   "description": "Self-hosted fractal outliner with wiki-links and linked references",
+  "license": "MIT",
   "type": "module",
   "engines": {
     "node": ">=24"
