@@ -4,10 +4,12 @@ import { createRoot } from 'react-dom/client';
 import { App } from './App';
 import './index.css';
 import { api, listPagesUncached, postOps } from './lib/api';
+import { checkAuth } from './lib/auth';
 import { initOffline } from './lib/offline/sync';
 import { registerServiceWorker } from './lib/sw';
 
 registerServiceWorker();
+void checkAuth();
 
 // the op queue must be hydrated before the first render so snapshot installs
 // can overlay not-yet-synced ops from the start; if IndexedDB is unavailable

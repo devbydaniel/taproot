@@ -59,6 +59,8 @@ interface OutlineState {
   calendarEpoch: number;
   /** driven by the WebSocket (open/close), not navigator.onLine */
   connectivity: 'online' | 'offline';
+  /** whether the server wants a login; `unknown` until it first answers */
+  auth: 'unknown' | 'notRequired' | 'signedIn' | 'signedOut';
   /** queued write batches not yet confirmed by the server */
   pendingCount: number;
   setPages: (pages: Page[]) => void;
@@ -79,6 +81,7 @@ interface OutlineState {
   bumpRemoteEpoch: () => void;
   bumpCalendarEpoch: () => void;
   setConnectivity: (connectivity: 'online' | 'offline') => void;
+  setAuth: (auth: OutlineState['auth']) => void;
   setPendingCount: (pendingCount: number) => void;
   /** an offline-created page turned out to exist server-side under another id */
   remapPageId: (from: string, to: string) => void;
@@ -396,6 +399,7 @@ export const useStore = create<OutlineState>((set) => ({
   remoteEpoch: 0,
   calendarEpoch: 0,
   connectivity: 'online',
+  auth: 'unknown',
   pendingCount: 0,
   setPages: (pages) => set({ pages }),
   setPinFolders: (pinFolders) => set({ pinFolders }),
@@ -509,6 +513,7 @@ export const useStore = create<OutlineState>((set) => ({
   bumpCalendarEpoch: () =>
     set((state) => ({ calendarEpoch: state.calendarEpoch + 1 })),
   setConnectivity: (connectivity) => set({ connectivity }),
+  setAuth: (auth) => set({ auth }),
   setPendingCount: (pendingCount) => set({ pendingCount }),
   remapPageId: (from, to) =>
     set((state) => ({

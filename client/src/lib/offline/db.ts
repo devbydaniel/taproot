@@ -83,6 +83,18 @@ export async function cachePut(key: string, payload: unknown): Promise<void> {
   await (await getDb()).put('cache', { key, payload, savedAt: Date.now() });
 }
 
+/** drop every cached response, keeping the queue's own bookkeeping */
+export async function clearReadCache(): Promise<void> {
+  const tx = (await getDb()).transaction('cache', 'readwrite');
+  const keys = await tx.store.getAllKeys();
+  await Promise.all(
+    keys
+      .filter((key) => key !== UNVERIFIED_PAGES_KEY)
+      .map((key) => tx.store.delete(key)),
+  );
+  await tx.done;
+}
+
 export async function cacheDelete(key: string): Promise<void> {
   await (await getDb()).delete('cache', key);
 }

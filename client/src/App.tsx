@@ -12,6 +12,7 @@ import { CalendarView } from '@/pages/CalendarView';
 import { ChatsView } from '@/pages/ChatsView';
 import { ChatView } from '@/pages/ChatView';
 import { JournalView } from '@/pages/JournalView';
+import { LoginView } from '@/pages/LoginView';
 import { PagesView } from '@/pages/PagesView';
 import { PageView } from '@/pages/PageView';
 import { TasksView } from '@/pages/TasksView';
@@ -19,6 +20,8 @@ import { ZoomView } from '@/pages/ZoomView';
 import { useStore } from '@/store';
 
 export function App() {
+  const signedOut = useStore((s) => s.auth === 'signedOut');
+  if (signedOut) return <LoginView />;
   return (
     <RightPaneProvider>
       <AppWorkspace />

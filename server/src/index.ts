@@ -7,6 +7,7 @@ import type { WSContext } from 'hono/ws';
 import { existsSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { createApi } from './app.js';
+import { createAuth, loadAuthConfig } from './auth/auth.js';
 import {
   createCalendarSync,
   loadCalendarConfig,
@@ -29,22 +30,37 @@ const app = new Hono();
 // eslint-disable-next-line @typescript-eslint/unbound-method -- plain closures from the factory, not `this`-bound methods
 const { injectWebSocket, upgradeWebSocket } = createNodeWebSocket({ app });
 
-const sockets = new Set<WSContext>();
+/** open connections and the session each belongs to (null: no login needed) */
+const sockets = new Map<WSContext, string | null>();
 function broadcast(message: ServerMessage) {
   const payload = JSON.stringify(message);
-  for (const socket of sockets) socket.send(payload);
+  for (const socket of sockets.keys()) socket.send(payload);
 }
+
+// login for the app and a token for agents; off without a password
+const auth = createAuth(store, loadAuthConfig(process.env), {
+  onSessionEnd(sessionId) {
+    for (const [socket, owner] of sockets) {
+      if (owner === sessionId) socket.close();
+    }
+  },
+});
 
 app.get(
   '/ws',
-  upgradeWebSocket(() => ({
-    onOpen(_event, ws) {
-      sockets.add(ws);
-    },
-    onClose(_event, ws) {
-      sockets.delete(ws);
-    },
-  })),
+  auth.requireSameOrigin,
+  auth.requireSession,
+  upgradeWebSocket((c) => {
+    const sessionId = auth.sessionId(c);
+    return {
+      onOpen(_event, ws) {
+        sockets.set(ws, sessionId);
+      },
+      onClose(_event, ws) {
+        sockets.delete(ws);
+      },
+    };
+  }),
 );
 
 // Google calendar mirror; off (tasks-only calendar) without credentials
@@ -55,7 +71,7 @@ const chat = createChatDispatch(store, loadChatDispatchConfig(process.env), {
 });
 app.route(
   '/api',
-  createApi(store, broadcast, calendarConfig?.calendarId ?? null, chat),
+  createApi(store, broadcast, calendarConfig?.calendarId ?? null, chat, auth),
 );
 if (calendarConfig) {
   createCalendarSync(store, calendarConfig, { broadcast }).start();

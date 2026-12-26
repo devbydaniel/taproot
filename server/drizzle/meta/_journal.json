@@ -64,6 +64,13 @@
       "when": 1797803821704,
       "tag": "0008_young_terror",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "6",
+      "when": 1798281745292,
+      "tag": "0009_faulty_shadow_king",
+      "breakpoints": true
     }
   ]
 }

@@ -3,6 +3,7 @@ import {
   CalendarDays,
   FileText,
   ListTodo,
+  LogOut,
   MessagesSquare,
   Moon,
   RefreshCw,
@@ -25,6 +26,7 @@ import {
   SidebarMenuItem,
   useSidebar,
 } from '@/components/ui/sidebar';
+import { logout } from '@/lib/auth';
 import { toggleTheme, useTheme } from '@/lib/theme';
 import { useStore } from '@/store';
 
@@ -59,9 +61,26 @@ function SyncStatus() {
   return null;
 }
 
+async function confirmLogout() {
+  const { pendingCount } = useStore.getState();
+  if (
+    pendingCount > 0 &&
+    !window.confirm(
+      'Some edits haven’t synced yet. They stay on this device and are sent after the next login. Log out anyway?',
+    )
+  )
+    return;
+  try {
+    await logout();
+  } catch {
+    window.alert('Logging out failed. You are still logged in.');
+  }
+}
+
 export function AppSidebar() {
   const [location] = useLocation();
   const theme = useTheme();
+  const signedIn = useStore((s) => s.auth === 'signedIn');
   const { setOpenMobile } = useSidebar();
 
   // the mobile drawer closes on any navigation
@@ -110,6 +129,14 @@ export function AppSidebar() {
               <span>{theme === 'dark' ? 'Light mode' : 'Dark mode'}</span>
             </SidebarMenuButton>
           </SidebarMenuItem>
+          {signedIn && (
+            <SidebarMenuItem>
+              <SidebarMenuButton onClick={() => void confirmLogout()}>
+                <LogOut />
+                <span>Log out</span>
+              </SidebarMenuButton>
+            </SidebarMenuItem>
+          )}
         </SidebarMenu>
       </SidebarFooter>
     </Sidebar>

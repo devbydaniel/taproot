@@ -2,6 +2,7 @@ import type { ApiType } from '@taproot/server';
 import type { Op, Page, PinFolder } from '@taproot/shared';
 import { hc } from 'hono/client';
 import { nanoid } from 'nanoid';
+import { checkAuth } from '@/lib/auth';
 import { OfflineError, RejectedError } from '@/lib/offline/queue';
 import { cachedFetch } from '@/lib/offline/readCache';
 import { ensurePageOffline } from '@/lib/offline/sync';
@@ -27,7 +28,16 @@ function getClientId(): string {
   }
 }
 
-const client = hc<ApiType>('/api');
+const client = hc<ApiType>('/api', {
+  fetch: async (input: RequestInfo | URL, init?: RequestInit) => {
+    const res = await fetch(input, init);
+    // the session ended: this brings up the login view
+    if (res.status === 401) void checkAuth();
+    return res;
+  },
+});
+
+class UnauthorizedError extends Error {}
 
 type SuccessBody<R> = R extends { ok: true; json: () => Promise<infer T> }
   ? T
@@ -40,6 +50,7 @@ async function unwrap<
   },
 >(promise: Promise<R>): Promise<SuccessBody<R>> {
   const res = await promise;
+  if (res.status === 401) throw new UnauthorizedError(`401 ${res.url}`);
   if (!res.ok) throw new Error(`${res.status} ${res.url}`);
   return (await res.json()) as SuccessBody<R>;
 }
@@ -47,7 +58,9 @@ async function unwrap<
 /**
  * POST one op batch; the offline queue in lib/offline is the only caller.
  * Throws OfflineError (server unreachable — the queue retries forever) or
- * RejectedError (non-2xx — the queue isolates the poison record).
+ * RejectedError (non-2xx — the queue isolates the poison record). A missing
+ * login says nothing about the batch, so it counts as unreachable: the edits
+ * wait for the next login instead of being dead-lettered.
  */
 export async function postOps(ops: Op[]): Promise<void> {
   let res: Awaited<ReturnType<typeof client.ops.$post>>;
@@ -56,7 +69,10 @@ export async function postOps(ops: Op[]): Promise<void> {
   } catch (err) {
     throw new OfflineError(err);
   }
-  if (!res.ok) throw new RejectedError(res.status);
+  // hc types only the statuses the route declares, not the login guard's
+  const status: number = res.status;
+  if (status === 401) throw new OfflineError(new UnauthorizedError());
+  if (!res.ok) throw new RejectedError(status);
 }
 
 /** always hits the network — page-id reconciliation must not see cached data */
@@ -85,7 +101,8 @@ export const api = {
           ),
         ),
       );
-    } catch {
+    } catch (err) {
+      if (err instanceof UnauthorizedError) throw err;
       return ensurePageOffline(title);
     }
   },
