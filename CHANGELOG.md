@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.33.0](https://github.com/devbydaniel/taproot/compare/taproot-v0.32.0...taproot-v0.33.0) (2026-12-26)
+
+
+### Features
+
+* connect chats to any AG-UI agent, and show answers as they are written ([#51](https://github.com/devbydaniel/taproot/issues/51)) ([34c0f3d](https://github.com/devbydaniel/taproot/commit/34c0f3de45fde8ff5a5781665dc648db45392284))
+
 ## [0.32.0](https://github.com/devbydaniel/taproot/compare/taproot-v0.31.0...taproot-v0.32.0) (2026-12-26)
 
 
