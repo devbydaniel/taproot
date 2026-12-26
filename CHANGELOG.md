@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.32.0](https://github.com/devbydaniel/taproot/compare/taproot-v0.31.0...taproot-v0.32.0) (2026-12-26)
+
+
+### Features
+
+* MIT license and an arm64 image ([#47](https://github.com/devbydaniel/taproot/issues/47)) ([179098c](https://github.com/devbydaniel/taproot/commit/179098cb5efeef36123ee56784bd86c199b6838e))
+* optional password login and API token ([#45](https://github.com/devbydaniel/taproot/issues/45)) ([7ad5e30](https://github.com/devbydaniel/taproot/commit/7ad5e30e48e16c5c952ffcc2a6bbb9af158fe4e8))
+
+
+### Bug Fixes
+
+* take today from TAPROOT_TIME_ZONE in the agent API, and default to UTC ([#46](https://github.com/devbydaniel/taproot/issues/46)) ([6011af1](https://github.com/devbydaniel/taproot/commit/6011af1fb841b16b61321b640149fb170044d4d3))
+
 ## [0.31.0](https://github.com/devbydaniel/taproot/compare/taproot-v0.30.0...taproot-v0.31.0) (2026-12-23)
 
 
