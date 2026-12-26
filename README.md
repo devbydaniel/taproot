@@ -12,7 +12,10 @@ One container, one SQLite file, one user.
 - **Tasks:** start a bullet with `TODO`. Give it a date, a time or a repeat rule, and see all tasks in one list or in the calendar.
 - **More than text:** `/draw` inserts an Excalidraw drawing, `/write` a Markdown document.
 - **Offline:** installs as an app. Pages you have visited stay readable offline, and edits sync when you're back.
-- **Agents:** an HTTP API lets AI agents read and write your notes. A calendar sync and chats with an assistant are optional.
+- **Chats with an AI agent:** start a chat under any bullet, and the agent knows what it's about, because it gets the page title and all parent bullets as context. [How chats work](#chats). You need to run the agent yourself.
+- **Agent API:** AI agents can also read and write your notes over HTTP.
+
+![A chat under a bullet, with its place in the outline as context](docs/screenshots/chat.png)
 
 <details>
 <summary>More screenshots</summary>
@@ -79,7 +82,7 @@ docker compose up -d
 | `TAPROOT_API_TOKEN` | none    | Lets agents use the [API](#agent-api). At least 16 characters, e.g. from `openssl rand -hex 32`.                                            |
 | `TAPROOT_TIME_ZONE` | `UTC`   | An IANA name such as `America/New_York`. Decides what "today" means to agents and the calendar sync. The app uses your browser's time zone. |
 
-The optional [Google Calendar](#google-calendar) and [chat](#chats-with-an-assistant) settings are below.
+The optional [Google Calendar](#google-calendar) and [chat](#set-up-chats) settings are below.
 
 ### Login
 
@@ -179,6 +182,66 @@ TODO Pay the rent [[2027-02-01]] <every month on the 1st>
 
 Completing a repeating task creates the next one. Rules can be `every day`, `every 2 weeks`, `every friday`, `every weekday` or `every 3 months on the 15th`.
 
+## Chats
+
+A chat is a bullet in your outline. Type `/chat` in a bullet, and the conversation opens next to your notes. The chat stays where you started it, so you find it again next to what it was about.
+
+**Where you put the chat decides what the agent knows.** With your first message, it gets the title of the page and every bullet above the chat, from the outermost to its direct parent. Take this outline on the page "Kitchen renovation":
+
+```
+- Budget
+  - Cabinets 6,200
+- Open questions
+  - Does the drain have enough fall on the new wall?
+    - (chat) How much fall does it need?
+  - Induction needs its own circuit, ask [[Sam]]
+```
+
+The agent receives:
+
+```
+[This chat sits on the Taproot page "Kitchen renovation" (page id Yd35fC26…), under these bullets, outermost first:]
+- Open questions
+  - Does the drain have enough fall on the new wall?
+
+How much fall does it need?
+```
+
+So you can ask "How much fall does it need?" without explaining what "it" is. The chat shows this context below its title.
+
+- **Only the parents are sent.** The other bullets on the page, here the budget and the induction question, are not. If the agent should know something from the start, put it in a parent bullet or in your message.
+- **The agent can look up the rest itself** if you give it access to the [agent API](#agent-api). Links in the parent bullets tell it which pages to read.
+- **The context is sent once**, with the first message. Moving the chat or editing its parents later doesn't update it.
+- **A chat at the top level** of a page only gets the page title. "New chat" on the Chats page starts one on today's journal page.
+
+You don't have to wait for an answer: the agent keeps working when you close the chat, and the sidebar shows which chats are running or have a new reply. You can send more messages while it works, or stop it.
+
+### Set up chats
+
+Taproot doesn't include an agent. It sends your messages to [agentqueue](https://github.com/devbydaniel/agentqueue-v2), which runs the agent on your own server and posts the answers back. The agent can run commands on that machine, so only give people you trust access to your Taproot.
+
+1. Add a trigger to agentqueue's `triggers.yaml`:
+
+   ```yaml
+   triggers:
+     - name: taproot
+       type: taproot
+       base_url: http://taproot:3000 # where agentqueue reaches Taproot
+       signing_secret: ${TAPROOT_SIGNING_SECRET}
+       api_token: ${TAPROOT_API_TOKEN} # the same token as in Taproot
+       cwd: ~/agents/assistant # the folder the agent works in
+   ```
+
+2. Add these to `environment` in Taproot's `compose.yaml` and restart:
+
+   | Variable                            |                                                     |
+   | ----------------------------------- | --------------------------------------------------- |
+   | `TAPROOT_AGENTQUEUE_URL`            | agentqueue's address, e.g. `http://agentqueue:3000` |
+   | `TAPROOT_AGENTQUEUE_SIGNING_SECRET` | the same value as `signing_secret` above            |
+   | `TAPROOT_AGENTQUEUE_TRIGGER`        | optional, the trigger's name, `taproot` by default  |
+
+Until then, the composer says that chat isn't configured. To connect a different agent, agentqueue's README describes the messages both sides send.
+
 ## Agent API
 
 Agents work with pages by title, over plain HTTP. The API describes itself at `/api/agent/openapi.json`; a good first request is `/overview`.
@@ -215,18 +278,6 @@ The calendar can show the events of one Google calendar next to your tasks. Tapr
    | `TAPROOT_GOOGLE_CALENDAR_ID`   | optional, your main calendar by default |
 
 Taproot syncs every five minutes, from a week ago to eight weeks ahead. It stores each event's title, times, status and links, not its description or guests.
-
-## Chats with an assistant
-
-`/chat` turns a bullet into a conversation with an AI agent. Taproot doesn't include the agent: it sends your messages to [agentqueue](https://github.com/devbydaniel/agentqueue-v2), which runs it and posts the answers back. Until you set this up, the composer says that chat isn't configured.
-
-| Variable                            |                                                      |
-| ----------------------------------- | ---------------------------------------------------- |
-| `TAPROOT_AGENTQUEUE_URL`            | agentqueue's address, e.g. `http://agentqueue:3000`  |
-| `TAPROOT_AGENTQUEUE_SIGNING_SECRET` | the `signing_secret` of agentqueue's Taproot trigger |
-| `TAPROOT_AGENTQUEUE_TRIGGER`        | optional, the trigger's name, `taproot` by default   |
-
-If Taproot has a password, agentqueue also needs the API token. Its README describes the trigger and the messages, in case you want to connect something else.
 
 ## What leaves your server
 
