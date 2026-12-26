@@ -15,6 +15,11 @@ import { GOOGLE_TOKEN_URL, type Fetch } from './google.js';
 import { mintRefreshToken } from './googleOAuthLoopback.js';
 import { getCalendarEvents } from './calendarQueries.js';
 
+// read once, when zonedTime.ts loads
+vi.hoisted(() => {
+  process.env.TAPROOT_TIME_ZONE = 'Europe/Berlin';
+});
+
 // Google is never called: a fake fetch answers the token endpoint and
 // events.list from in-test state.
 
@@ -143,7 +148,7 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-describe('zonedTime (default zone Europe/Berlin)', () => {
+describe('zonedTime (Europe/Berlin)', () => {
   it('finds Berlin midnight across both DST switches', () => {
     expect(zonedMidnight('2026-03-29')).toBe(Date.parse('2026-03-28T23:00Z'));
     expect(zonedMidnight('2026-03-30')).toBe(Date.parse('2026-03-29T22:00Z'));

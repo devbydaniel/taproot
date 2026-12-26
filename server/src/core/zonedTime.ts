@@ -1,12 +1,12 @@
 // Calendar arithmetic in the server's time zone (TAPROOT_TIME_ZONE, an IANA
-// name, default Europe/Berlin) for the Google sync and the agent API's
+// name, default UTC) for the Google sync and the agent API's dates and
 // timestamps, on top of Intl (Node ships full ICU). Dates are YYYY-MM-DD
 // strings, instants epoch ms.
 
 export const TIME_ZONE = loadTimeZone(process.env.TAPROOT_TIME_ZONE);
 
 function loadTimeZone(value: string | undefined): string {
-  const timeZone = value || 'Europe/Berlin';
+  const timeZone = value || 'UTC';
   try {
     new Intl.DateTimeFormat('en-US', { timeZone });
   } catch {
@@ -70,6 +70,16 @@ const pad = (n: number, width = 2) => String(n).padStart(width, '0');
 export function zonedDate(epochMs: number): string {
   const w = wallClock(epochMs);
   return `${pad(w.year, 4)}-${pad(w.month)}-${pad(w.day)}`;
+}
+
+/**
+ * Today in the zone, as the local-time Date shared/'s date logic works on:
+ * that logic reads the date with getDate() and the like, which on a server
+ * follow the machine's clock (UTC in a container), not the configured zone.
+ */
+export function zonedToday(epochMs: number = Date.now()): Date {
+  const w = wallClock(epochMs);
+  return new Date(w.year, w.month - 1, w.day);
 }
 
 /** the instant a calendar date begins in the zone (assumes midnight exists: DST switches elsewhere, as Berlin's at 02:00/03:00) */
