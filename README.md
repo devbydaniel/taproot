@@ -1,86 +1,251 @@
 # Taproot
 
-A self-hosted fractal outliner — Roam-style outlining in a single container.
+A self-hosted outliner for notes, a journal and tasks. Everything is a bullet, bullets link to pages with `[[wiki links]]`, and every page shows what links to it.
 
-- **`[[Wiki links]]`** anywhere in a bullet; pages are auto-created on first mention
-- **Fractal zoom** — click any bullet dot to make that block the page (breadcrumbs lead back up)
-- **Linked references** — every page lists the bullets (with their subtrees) that mention it
-- **Tasks** — start a bullet with `TODO`, `NEXT`, `WAIT` or `MAYB` (open) or `DONE`, `DROP` (closed) to make it a task; the marker renders as a coloured chip whose menu changes the state, and Cmd-Enter cycles plain → TODO → DONE → plain. Open tasks aggregate in the Tasks view, tabbed into Inbox, Overdue, Today, Next, Upcoming, Waiting and Maybe; the calendar sidebar lists the unscheduled NEXT tasks
-- **Keyboard-first** — Enter splits, Tab/Shift-Tab indent/outdent, Backspace deletes empty bullets, arrows cross block boundaries, `[[` autocompletes page titles
+One container, one SQLite file, one user.
 
-## Stack
+![A page with an outline and its tasks](docs/screenshots/page.png)
 
-TypeScript monorepo: React 19 + CodeMirror 6 (one editor per focused block) + Tailwind 4/shadcn-style UI · Hono on Node with WebSocket live updates · SQLite via Drizzle. All writes are small idempotent ops with client-generated IDs and fractional-index ordering — designed so offline queueing can be added later without a data-layer rewrite.
+- **Outline:** nest bullets as deep as you like, fold them, drag them, and click a bullet's dot to open it as a page of its own.
+- **Links:** `[[Page]]`, `#tag` and `#[[two words]]` link to a page and create it if it doesn't exist. Type `((` to show another bullet's text inline.
+- **Journal:** one page per day.
+- **Tasks:** start a bullet with `TODO`. Give it a date, a time or a repeat rule, and see all tasks in one list or in the calendar.
+- **More than text:** `/draw` inserts an Excalidraw drawing, `/write` a Markdown document.
+- **Offline:** installs as an app. Pages you have visited stay readable offline, and edits sync when you're back.
+- **Agents:** an HTTP API lets AI agents read and write your notes. A calendar sync and chats with an assistant are optional.
+
+<details>
+<summary>More screenshots</summary>
+
+![Linked references: every bullet that mentions the page](docs/screenshots/refs.png)
+![All open tasks](docs/screenshots/tasks.png)
+![The calendar](docs/screenshots/calendar.png)
+
+</details>
+
+## Install
+
+You need Docker with Compose. The image runs on amd64 and arm64, for example a Raspberry Pi with a 64-bit system.
+
+1. Create a folder with this `compose.yaml`:
+
+   ```yaml
+   services:
+     taproot:
+       image: ghcr.io/devbydaniel/taproot:latest
+       restart: unless-stopped
+       ports:
+         - '3000:3000'
+       environment:
+         TAPROOT_PASSWORD: ${TAPROOT_PASSWORD:?set a password in .env}
+         TAPROOT_API_TOKEN: ${TAPROOT_API_TOKEN:-}
+         TAPROOT_TIME_ZONE: ${TAPROOT_TIME_ZONE:-UTC}
+       volumes:
+         - taproot-data:/data
+
+   volumes:
+     taproot-data:
+   ```
+
+2. Put your settings into a file named `.env` next to it. Keep the single quotes.
+
+   ```bash
+   TAPROOT_PASSWORD='choose a long password'
+   TAPROOT_TIME_ZONE='Europe/Berlin'
+   ```
+
+3. Start it and open http://localhost:3000:
+
+   ```bash
+   docker compose up -d
+   ```
+
+Before you open Taproot to the internet, put it behind [https](#https-and-reverse-proxies).
+
+### Update
+
+[Back up](#back-up-and-restore) first: a new version may change the database, and an older version can't be relied on to read it afterwards.
+
+```bash
+docker compose pull
+docker compose up -d
+```
+
+### Settings
+
+| Variable            | Default |                                                                                                                                             |
+| ------------------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| `TAPROOT_PASSWORD`  | none    | Turns on the login. **Without it, anyone who can reach the server can read and change everything.**                                         |
+| `TAPROOT_API_TOKEN` | none    | Lets agents use the [API](#agent-api). At least 16 characters, e.g. from `openssl rand -hex 32`.                                            |
+| `TAPROOT_TIME_ZONE` | `UTC`   | An IANA name such as `America/New_York`. Decides what "today" means to agents and the calendar sync. The app uses your browser's time zone. |
+
+The optional [Google Calendar](#google-calendar) and [chat](#chats-with-an-assistant) settings are below.
+
+### Login
+
+- A login lasts until you log out or don't use it for 30 days. Changing the password logs out every browser.
+- Logging out removes the notes stored on that device. Edits that haven't synced yet are kept and sent after the next login.
+- After ten wrong passwords within five minutes, nobody can log in until the five minutes are over. Browsers that are already logged in carry on.
+
+There is one password and no user accounts. For single sign-on or a second factor, put a proxy such as Authelia in front.
+
+### https and reverse proxies
+
+Over plain http your password travels unencrypted, and browsers don't allow installing the app or opening it offline. With [Caddy](https://caddyserver.com) on the same machine, https takes three lines:
+
+```
+notes.example.com {
+	reverse_proxy localhost:3000
+}
+```
+
+Then change the port in `compose.yaml` to `'127.0.0.1:3000:3000'`, so Taproot is only reachable through the proxy.
+
+Other proxies have to forward WebSockets on `/ws` and keep the `Host` header, or send `X-Forwarded-Host`. For nginx:
+
+```nginx
+location / {
+	proxy_pass http://localhost:3000;
+	proxy_http_version 1.1;
+	proxy_set_header Upgrade $http_upgrade;
+	proxy_set_header Connection "upgrade";
+	proxy_set_header Host $http_host;
+	proxy_set_header X-Forwarded-Proto $scheme;
+}
+```
+
+If the app stays "Offline" although it loads, one of these is missing.
+
+## Back up and restore
+
+Everything is in one SQLite database in the `taproot-data` volume. Don't just copy `taproot.db` while Taproot runs: the latest changes are in a second file, and the copy would miss them. This makes a complete copy without stopping it:
+
+```bash
+docker compose exec taproot node -e "require('better-sqlite3')('/data/taproot.db').exec(\"VACUUM INTO '/data/backup.db'\")"
+docker compose cp taproot:/data/backup.db ./taproot-backup.db
+docker compose exec taproot rm /data/backup.db
+```
+
+To restore it, on the same or a new server:
+
+```bash
+docker compose down
+docker compose run --rm taproot sh -c 'rm -f /data/taproot.db*'
+docker compose up --no-start
+docker compose cp ./taproot-backup.db taproot:/data/taproot.db
+docker compose up -d
+```
+
+This replaces everything in Taproot with the backup.
+
+There is no Markdown export yet.
+
+## Using it
+
+| Key                              | Does                                                    |
+| -------------------------------- | ------------------------------------------------------- |
+| `Enter`                          | new bullet; on an empty one, outdent                    |
+| `Tab` / `Shift-Tab`              | indent / outdent                                        |
+| `Cmd-↑` / `Cmd-↓`                | fold / unfold                                           |
+| `Cmd-Enter`                      | plain → `TODO` → `DONE` → plain                         |
+| `Alt-↑` / `Alt-↓`                | move the date under the cursor by a day                 |
+| `Cmd-K`                          | find or create a page, and actions for the current view |
+| `Cmd-J`                          | journal                                                 |
+| `Cmd-1` … `Cmd-5`                | journal, pages, tasks, calendar, chats                  |
+| `Shift`-click on a link or a dot | open it in the side pane                                |
+
+On Windows and Linux, use `Ctrl` instead of `Cmd`.
+
+### Tasks
+
+A bullet is a task when it starts with one of these words. Click the label to change it.
+
+|        |                          |
+| ------ | ------------------------ |
+| `TODO` | to do                    |
+| `NEXT` | to do next               |
+| `WAIT` | waiting for someone else |
+| `MAYB` | maybe one day            |
+| `DONE` | done                     |
+| `DROP` | decided against          |
+
+Schedule a task by linking a day, and add a time or a repeat rule in angle brackets:
+
+```
+TODO Dentist [[2027-01-12]] <08:30-09:30>
+TODO Water the plants [[2027-01-02]] <every 3 days>
+TODO Pay the rent [[2027-02-01]] <every month on the 1st>
+```
+
+Completing a repeating task creates the next one. Rules can be `every day`, `every 2 weeks`, `every friday`, `every weekday` or `every 3 months on the 15th`.
+
+## Agent API
+
+Agents work with pages by title, over plain HTTP. The API describes itself at `/api/agent/openapi.json`; a good first request is `/overview`.
+
+```bash
+curl -H "Authorization: Bearer $TAPROOT_API_TOKEN" http://localhost:3000/api/agent/overview
+
+curl -H "Authorization: Bearer $TAPROOT_API_TOKEN" -H 'Content-Type: application/json' \
+  -d '{"date": "today", "blocks": [{"text": "Hello from an agent"}]}' \
+  http://localhost:3000/api/agent/blocks
+```
+
+The token gives full read and write access to your notes, but only through this API. If you set a password but no token, agents have no access.
+
+## Google Calendar
+
+The calendar can show the events of one Google calendar next to your tasks. Taproot only reads them.
+
+1. In the [Google Cloud console](https://console.cloud.google.com), enable the Google Calendar API and create an OAuth client of type "Desktop app".
+2. Create a refresh token. This needs Node 24 or later and a copy of this repository, on a computer with a browser:
+
+   ```bash
+   npm install
+   TAPROOT_GOOGLE_CLIENT_ID='…' TAPROOT_GOOGLE_CLIENT_SECRET='…' npm run calendar:token -w server
+   ```
+
+3. Add these to `environment` in `compose.yaml` and restart:
+
+   | Variable                       |                                         |
+   | ------------------------------ | --------------------------------------- |
+   | `TAPROOT_GOOGLE_CLIENT_ID`     | from step 1                             |
+   | `TAPROOT_GOOGLE_CLIENT_SECRET` | from step 1                             |
+   | `TAPROOT_GOOGLE_REFRESH_TOKEN` | from step 2                             |
+   | `TAPROOT_GOOGLE_CALENDAR_ID`   | optional, your main calendar by default |
+
+Taproot syncs every five minutes, from a week ago to eight weeks ahead. It stores each event's title, times, status and links, not its description or guests.
+
+## Chats with an assistant
+
+`/chat` turns a bullet into a conversation with an AI agent. Taproot doesn't include the agent: it sends your messages to [agentqueue](https://github.com/devbydaniel/agentqueue-v2), which runs it and posts the answers back. Until you set this up, the composer says that chat isn't configured.
+
+| Variable                            |                                                      |
+| ----------------------------------- | ---------------------------------------------------- |
+| `TAPROOT_AGENTQUEUE_URL`            | agentqueue's address, e.g. `http://agentqueue:3000`  |
+| `TAPROOT_AGENTQUEUE_SIGNING_SECRET` | the `signing_secret` of agentqueue's Taproot trigger |
+| `TAPROOT_AGENTQUEUE_TRIGGER`        | optional, the trigger's name, `taproot` by default   |
+
+If Taproot has a password, agentqueue also needs the API token. Its README describes the trigger and the messages, in case you want to connect something else.
+
+## What leaves your server
+
+Taproot has no telemetry. The server only contacts Google and agentqueue, and only if you set them up. Your browser loads the icons of websites you link to from those websites, and YouTube's player when you open a video preview.
 
 ## Development
 
+A TypeScript monorepo: React and CodeMirror in `client/`, Hono and SQLite (Drizzle) in `server/`, the logic both use in `shared/`. Needs Node 24 or later.
+
 ```bash
 npm install
-npm run dev        # server on :3000, Vite client on :5173
+npm run dev     # app on http://localhost:5173, server on :3000
+npm run check   # formatting, lint, types, duplication, dead code, tests
 ```
 
-Open http://localhost:5173. The SQLite file lives in `data/taproot.db` (override with `TAPROOT_DB`).
+The development database is `data/taproot.db`. To run a production build without Docker, use `npm run build` and `npm start`.
 
-```bash
-npm test           # vitest: wikilink parsing + op engine
-npm run typecheck
-```
+Every change is a small operation that can safely be applied twice, which is what makes offline editing and live updates work. [CLAUDE.md](CLAUDE.md) explains this, the code layout and the rules to follow when changing it.
 
-## Production / self-hosting
+## License
 
-Needs Node 24 or later.
-
-```bash
-npm run build      # builds the client and bundles the server (server/dist)
-npm start          # everything on :3000
-```
-
-Or with Docker:
-
-```bash
-docker build -t taproot .
-docker run -p 3000:3000 -v taproot-data:/data taproot
-```
-
-### Time zone
-
-`TAPROOT_TIME_ZONE` (an IANA name, default `Europe/Berlin`) sets the zone the server does date math in: the Google Calendar sync window, all-day event bounds, and the timestamps of the agent API. The browser shows daily notes and chat dates in its own zone.
-
-### Google Calendar (optional)
-
-The server can mirror one Google calendar, read-only, for the calendar view. Without these variables the sync is off and the calendar shows tasks only.
-
-| Variable                       |                                    |
-| ------------------------------ | ---------------------------------- |
-| `TAPROOT_GOOGLE_CLIENT_ID`     | OAuth client of type "Desktop app" |
-| `TAPROOT_GOOGLE_CLIENT_SECRET` | its secret                         |
-| `TAPROOT_GOOGLE_REFRESH_TOKEN` | minted once, see below             |
-| `TAPROOT_GOOGLE_CALENDAR_ID`   | optional, defaults to `primary`    |
-
-Mint the refresh token (scope `calendar.readonly`) through the browser consent flow; it is printed on stdout:
-
-```bash
-TAPROOT_GOOGLE_CLIENT_ID=… TAPROOT_GOOGLE_CLIENT_SECRET=… npm run calendar:token -w server
-```
-
-The server syncs at startup and every 5 minutes over today −7 to +56 days and keeps only id, title, start, end, all-day flag, status, Meet link and event link. `GET /api/calendar/events?start=YYYY-MM-DD&end=YYYY-MM-DD` (Berlin dates, end exclusive) returns the cached events plus the sync status.
-
-### Assistant chats (optional)
-
-Chat blocks talk to the assistant through agentqueue's `taproot` trigger. Without these variables chat is off: chat blocks can still be created, and the composer says chat isn't configured.
-
-| Variable                            |                                                       |
-| ----------------------------------- | ----------------------------------------------------- |
-| `TAPROOT_AGENTQUEUE_URL`            | agentqueue's base URL, e.g. `http://agentqueue:3000`  |
-| `TAPROOT_AGENTQUEUE_SIGNING_SECRET` | shared secret for the webhook's HMAC-SHA256 signature |
-| `TAPROOT_AGENTQUEUE_TRIGGER`        | optional, defaults to `taproot`                       |
-
-Each user message goes to `POST {url}/webhooks/taproot/{trigger}`, signed in the `Taproot-Signature` header (hex HMAC-SHA256 of the raw body). Network errors and 5xx are retried three times (after about 1 s, 4 s and 10 s); after that the chat shows "Not delivered to the assistant". agentqueue reports back through `POST /api/agent/chats/:chatId/activities`.
-
-No auth built in — put it behind a reverse proxy (Authelia, basic auth, Tailscale) if exposed.
-
-Taproot is an installable PWA with full offline support: visited pages render from a local cache, and edits made offline queue in IndexedDB and replay when the server is reachable again. The service worker needs a secure context — serve over https (reverse proxy) or localhost; on plain http the app works, just without the offline shell.
-
-## Data model
-
-Three tables: `pages` (id, title), `blocks` (id, page_id, parent_id, order_key, text), `refs` (block_id, page_id — derived by parsing `[[...]]` on every write). Linked references and zoom views are plain indexed queries. Blocks are the atomic unit; markdown export would be a projection, not the storage format.
+[MIT](LICENSE)
