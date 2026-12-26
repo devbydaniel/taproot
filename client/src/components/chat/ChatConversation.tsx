@@ -1,6 +1,6 @@
 import {
   chatStatus,
-  isNotDeliveredNotice,
+  isRetryableNotice,
   type Block,
   type ChatMessage,
 } from '@taproot/shared';
@@ -112,6 +112,7 @@ export function ChatConversation({
   const messages = useStore((s) => s.chatMessages[block.id] ?? EMPTY);
   const loaded = useStore((s) => s.chatMessages[block.id] !== undefined);
   const activity = useStore((s) => s.chatActivity[block.id] ?? null);
+  const draft = useStore((s) => s.chatDrafts[block.id] ?? null);
   const configured = useChatConfigured();
   const working = chatStatus(block.data) === 'working';
   const [pending, setPending] = useState<'stop' | 'retry' | null>(null);
@@ -153,7 +154,7 @@ export function ChatConversation({
   };
 
   const last = messages.at(-1);
-  const canRetry = !working && last !== undefined && isNotDeliveredNotice(last);
+  const canRetry = !working && last !== undefined && isRetryableNotice(last);
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -197,6 +198,17 @@ export function ChatConversation({
               }
             />
           ))}
+          {/* once stored, the message itself is in the list */}
+          {draft && !messages.some((message) => message.id === draft.id) && (
+            <Message
+              message={{
+                ...draft,
+                blockId: block.id,
+                role: 'assistant',
+                createdAt: 0,
+              }}
+            />
+          )}
           {(working || activity) && (
             <div
               aria-live="polite"

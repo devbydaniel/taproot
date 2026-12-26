@@ -16,6 +16,7 @@
     "calendar:token": "tsx src/calendar/mintGoogleToken.ts"
   },
   "dependencies": {
+    "@ag-ui/core": "1.0.8",
     "@hono/node-server": "^1.13.7",
     "@hono/node-ws": "^1.0.4",
     "@hono/zod-openapi": "1.4.0",

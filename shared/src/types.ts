@@ -56,14 +56,24 @@ export interface CalendarBroadcast {
   status: CalendarSyncStatus;
 }
 
+/** An assistant message while it is being written. */
+export interface ChatDraft {
+  /** the id the finished message is stored under */
+  id: string;
+  /** all of it so far */
+  text: string;
+}
+
 /**
- * Sent over /ws with a chat's temporary tool status (e.g. "bash `ls`"): the
- * latest one replaces the previous, null clears it. Never stored.
+ * Sent over /ws with what a chat's assistant is doing right now: the running
+ * tool (e.g. "bash `ls`") and the message being written. Each one replaces
+ * the previous. Never stored.
  */
 export interface ChatBroadcast {
   type: 'chat';
   blockId: string;
   activity: string | null;
+  draft: ChatDraft | null;
 }
 
 /** Every message the server sends over /ws; switch on `type` and ignore unknown ones. */

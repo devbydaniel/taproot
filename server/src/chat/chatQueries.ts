@@ -1,5 +1,6 @@
 import {
   CHAT_REPLY_ROLES,
+  chatRunIds,
   chatStatus,
   lastChatReply,
   type Block,
@@ -10,7 +11,7 @@ import {
   type ChatStatus,
   type Page,
 } from '@taproot/shared';
-import { and, asc, eq, inArray, sql } from 'drizzle-orm';
+import { asc, eq, inArray, sql } from 'drizzle-orm';
 import type { Store } from '../core/db.js';
 import { ancestorChain } from '../core/queries.js';
 import { blocks, chatMessages, chatReads, pages } from '../core/schema.js';
@@ -58,7 +59,20 @@ export function getChatStatus(
   return block?.kind === 'chat' ? chatStatus(block.data) : null;
 }
 
-/** Where a chat sits: the context the assistant gets with the first message. */
+/** The chats whose assistant was working, with the runs their data names. */
+export function listWorkingChats(
+  store: Store,
+): { blockId: string; runIds: string[] }[] {
+  return store.db
+    .select({ blockId: blocks.id, data: blocks.data })
+    .from(blocks)
+    .where(eq(blocks.kind, 'chat'))
+    .all()
+    .filter(({ data }) => chatStatus(data) === 'working')
+    .map(({ blockId, data }) => ({ blockId, runIds: chatRunIds(data) }));
+}
+
+/** Where a chat sits: the context the assistant gets with each message. */
 export interface ChatContext {
   page: { id: string; title: string };
   /** ancestor block texts, outermost first (top-level block … direct parent) */
@@ -151,24 +165,6 @@ function chatInContext(
     ...chat,
     ancestors: ancestorChain(byId, chat.block).map((block) => block.text),
   };
-}
-
-/** The id of a chat's first user message; null when it has none. */
-export function firstUserMessageId(
-  store: Store,
-  blockId: string,
-): string | null {
-  const first = store.db
-    .select({ id: chatMessages.id })
-    .from(chatMessages)
-    .where(
-      and(eq(chatMessages.blockId, blockId), eq(chatMessages.role, 'user')),
-    )
-    // the order getChatMessages lists them in
-    .orderBy(asc(chatMessages.createdAt), sql`rowid`)
-    .limit(1)
-    .get();
-  return first?.id ?? null;
 }
 
 /**

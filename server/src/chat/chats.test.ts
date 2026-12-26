@@ -1,4 +1,4 @@
-import { CHAT_MESSAGE_MAX, chatStatusData, type Op } from '@taproot/shared';
+import { chatStatusData, type Op } from '@taproot/shared';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   agentChats,
@@ -183,7 +183,7 @@ describe('listChats', () => {
       applyOps(store, [userMessage('m1', 'old'), userMessage('m2', 'old')]);
       vi.setSystemTime(5_000);
       applyOps(store, [
-        { type: 'update_data', id: 'busy', data: chatStatusData('working') },
+        { type: 'update_data', id: 'busy', data: chatStatusData(['run']) },
       ]);
     } finally {
       vi.useRealTimers();
@@ -360,186 +360,11 @@ describe('chat routes', () => {
   });
 });
 
-describe('chat activities', () => {
-  const post = (
-    api: ReturnType<typeof createApi>,
-    chatId: string,
-    body: unknown,
-  ) =>
-    api.request(`/agent/chats/${chatId}/activities`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify(body),
-    });
-
-  const statusOf = (id: string) =>
-    listChats(store).chats.find((chat) => chat.block.id === id)?.status;
-
-  function workingChat() {
-    createChat('c1', 'title');
-    applyOps(store, [
-      { type: 'update_data', id: 'c1', data: chatStatusData('working') },
-    ]);
-  }
-
-  it('message stores an assistant message and broadcasts the op', async () => {
-    workingChat();
-    const broadcast = vi.fn();
-    const res = await post(createApi(store, broadcast), 'c1', {
-      type: 'message',
-      text: 'Here is the **draft**',
-    });
-    expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ ok: true });
-
-    const [stored] = messagesOf('c1');
-    expect(stored).toMatchObject({
-      role: 'assistant',
-      text: 'Here is the **draft**',
-    });
-    expect(broadcast).toHaveBeenCalledWith({
-      type: 'ops',
-      clientId: 'api',
-      ops: [
-        {
-          type: 'add_chat_message',
-          id: stored!.id,
-          blockId: 'c1',
-          role: 'assistant',
-          text: 'Here is the **draft**',
-        },
-      ],
-    });
-    // the run goes on: the tool status is cleared, the status stays
-    expect(broadcast).toHaveBeenCalledWith({
-      type: 'chat',
-      blockId: 'c1',
-      activity: null,
-    });
-    expect(statusOf('c1')).toBe('working');
-  });
-
-  it('action broadcasts a chat message and stores nothing', async () => {
-    workingChat();
-    const broadcast = vi.fn();
-    const res = await post(createApi(store, broadcast), 'c1', {
-      type: 'action',
-      text: 'bash `ls`',
-    });
-    expect(res.status).toBe(200);
-    expect(broadcast).toHaveBeenCalledOnce();
-    expect(broadcast).toHaveBeenCalledWith({
-      type: 'chat',
-      blockId: 'c1',
-      activity: 'bash `ls`',
-    });
-    expect(messagesOf('c1')).toEqual([]);
-    expect(statusOf('c1')).toBe('working');
-  });
-
-  it('done sets the status idle without storing a message', async () => {
-    workingChat();
-    const broadcast = vi.fn();
-    const res = await post(createApi(store, broadcast), 'c1', {
-      type: 'done',
-    });
-    expect(res.status).toBe(200);
-    expect(statusOf('c1')).toBe('idle');
-    expect(messagesOf('c1')).toEqual([]);
-    expect(broadcast).toHaveBeenCalledWith({
-      type: 'ops',
-      clientId: 'api',
-      ops: [{ type: 'update_data', id: 'c1', data: chatStatusData('idle') }],
-    });
-  });
-
-  it('error stores its notice and sets the status idle', async () => {
-    workingChat();
-    const res = await post(createApi(store, vi.fn()), 'c1', {
-      type: 'error',
-      text: 'model overloaded',
-    });
-    expect(res.status).toBe(200);
-    expect(messagesOf('c1')).toMatchObject([
-      { role: 'error', text: 'model overloaded' },
-    ]);
-    expect(statusOf('c1')).toBe('idle');
-  });
-
-  it('stopped stores its notice and sets the status idle', async () => {
-    workingChat();
-    const broadcast = vi.fn();
-    const res = await post(createApi(store, broadcast), 'c1', {
-      type: 'stopped',
-    });
-    expect(res.status).toBe(200);
-    expect(messagesOf('c1')).toMatchObject([{ role: 'stopped' }]);
-    expect(statusOf('c1')).toBe('idle');
-    expect(broadcast).toHaveBeenCalledWith(
-      expect.objectContaining({ type: 'chat', activity: null }),
-    );
-  });
-
-  it('404s for an unknown block and a non-chat block', async () => {
-    const page = ensurePage(store, 'Home');
-    applyOps(store, [
-      {
-        type: 'create_block',
-        id: 't1',
-        pageId: page.id,
-        parentId: null,
-        orderKey: 'a0',
-        text: 'plain',
-      },
-    ]);
-    const broadcast = vi.fn();
-    const api = createApi(store, broadcast);
-    const message = { type: 'message', text: 'hi' };
-    expect((await post(api, 'nope', message)).status).toBe(404);
-    expect((await post(api, 't1', message)).status).toBe(404);
-    expect((await post(api, 't1', { type: 'action', text: 'x' })).status).toBe(
-      404,
-    );
-    expect(broadcast).not.toHaveBeenCalled();
-    expect(
-      store.sqlite.prepare('SELECT count(*) AS n FROM chat_messages').get(),
-    ).toEqual({ n: 0 });
-  });
-
-  it('400s for an invalid body', async () => {
-    createChat('c1');
-    const api = createApi(store, vi.fn());
-    expect((await post(api, 'c1', { type: 'nope' })).status).toBe(400);
-    expect((await post(api, 'c1', { type: 'message' })).status).toBe(400);
-    expect((await post(api, 'c1', { type: 'message', text: '' })).status).toBe(
-      400,
-    );
-  });
-
-  it('cuts an assistant message over 100,000 characters with …', async () => {
-    createChat('c1');
-    const res = await post(createApi(store, vi.fn()), 'c1', {
-      type: 'message',
-      text: 'x'.repeat(CHAT_MESSAGE_MAX + 50),
-    });
-    expect(res.status).toBe(200);
-    const text = messagesOf('c1')[0]!.text;
-    expect(text).toHaveLength(CHAT_MESSAGE_MAX);
-    expect(text.endsWith('x…')).toBe(true);
-
-    await post(createApi(store, vi.fn()), 'c1', {
-      type: 'message',
-      text: 'y'.repeat(CHAT_MESSAGE_MAX),
-    });
-    expect(messagesOf('c1')[1]!.text).toBe('y'.repeat(CHAT_MESSAGE_MAX));
-  });
-});
-
 describe('agent API', () => {
   it("reports a chat block with kind 'chat' and withholds its data", () => {
     const page = createChat('c1', 'Senior backend role');
     applyOps(store, [
-      { type: 'update_data', id: 'c1', data: chatStatusData('working') },
+      { type: 'update_data', id: 'c1', data: chatStatusData(['run']) },
       userMessage('m1', 'c1', 'secret question'),
     ]);
     const result = agentGetPage(store, { title: page.title });
@@ -571,7 +396,7 @@ describe('agent chat reads', () => {
       vi.setSystemTime(Date.parse('2026-11-29T13:05:09.500Z'));
       applyOps(store, [
         userMessage('m1', 'summer'),
-        { type: 'update_data', id: 'summer', data: chatStatusData('working') },
+        { type: 'update_data', id: 'summer', data: chatStatusData(['run']) },
       ]);
     } finally {
       vi.useRealTimers();
