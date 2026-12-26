@@ -92,6 +92,17 @@ describe('chat activity', () => {
     setChatActivity('c2', null);
     expect(useStore.getState().chatActivity).toEqual({ c1: 'read `a.md`' });
   });
+
+  it('keeps the latest draft per chat and clears it with null', () => {
+    const { setChatDraft } = useStore.getState();
+    setChatDraft('c1', { id: 'm1', text: 'Hel' });
+    setChatDraft('c1', { id: 'm1', text: 'Hello' });
+    setChatDraft('c2', { id: 'm2', text: 'Hi' });
+    setChatDraft('c2', null);
+    expect(useStore.getState().chatDrafts).toEqual({
+      c1: { id: 'm1', text: 'Hello' },
+    });
+  });
 });
 
 describe('chat read marks', () => {

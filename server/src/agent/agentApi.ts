@@ -31,8 +31,6 @@ import {
   agentTasksPayloadSchema,
   agentUpdateResultSchema,
   appendRequestSchema,
-  chatActivityResultSchema,
-  chatActivitySchema,
   isFailure,
   moveRequestSchema,
   pageTargetSchema,
@@ -42,7 +40,6 @@ import {
 } from './agentSchemas.js';
 import {
   agentAppend,
-  agentChatActivity,
   agentDelete,
   agentMove,
   agentSetTaskState,
@@ -80,10 +77,6 @@ const notFound = jsonResponse(errorSchema, 'Unknown id');
 
 const blockIdParams = z.object({
   id: z.string().describe('Block id (from any read or write response)'),
-});
-
-const chatIdParams = z.object({
-  chatId: z.string().describe('Id of the chat block'),
 });
 
 /** An optional non-negative integer query parameter. */
@@ -352,19 +345,6 @@ const routes = {
       404: jsonResponse(errorSchema, 'The block is missing or not a chat'),
     },
   }),
-  chatActivity: createRoute({
-    method: 'post',
-    path: '/chats/{chatId}/activities',
-    operationId: 'postChatActivity',
-    summary:
-      "Report an assistant run's activity for a chat (used by agentqueue, not by the taproot skill)",
-    request: { params: chatIdParams, body: jsonBody(chatActivitySchema) },
-    responses: {
-      200: jsonResponse(chatActivityResultSchema, 'Recorded'),
-      400: badRequest,
-      404: jsonResponse(errorSchema, 'The block is missing or not a chat'),
-    },
-  }),
 };
 
 const apiDescription = `Taproot is an outliner: pages hold a tree of single-line blocks.
@@ -376,7 +356,7 @@ Concepts:
 - A block is a task iff its text starts with 'TODO ' or 'DONE '. Prefer the task endpoint over editing the marker yourself.
 - An <every ...> token in a task makes it recurring; completing it via the task endpoint spawns the next instance.
 - Blocks are ordered by their array position; ids come back from every read and write — keep them for follow-up edits.
-- A block with kind 'chat' is a conversation with the assistant; its text is the title, its id the chat id. GET /chats lists chats, GET /chat/{id} reads a transcript. Agents only read chats; the activities endpoint is for agentqueue.
+- A block with kind 'chat' is a conversation with the assistant; its text is the title, its id the chat id. GET /chats lists chats, GET /chat/{id} reads a transcript. Agents only read chats.
 
 If the server has a password, every request needs 'Authorization: Bearer <token>' with its TAPROOT_API_TOKEN.
 
@@ -500,17 +480,6 @@ export function createAgentApi(
       const out = agentGetChat(store, c.req.valid('param').id);
       if (isFailure(out)) return c.json({ error: out.error }, out.status);
       return c.json(out, 200);
-    })
-    .openapi(routes.chatActivity, (c) => {
-      const { chatId } = c.req.valid('param');
-      const out = agentChatActivity(store, chatId, c.req.valid('json'));
-      if (isFailure(out)) return c.json({ error: out.error }, out.status);
-      // the sentinel 'api' id (like PUT /docs): every open tab applies it
-      if (out.ops.length > 0) {
-        broadcast({ type: 'ops', clientId: 'api', ops: out.ops });
-      }
-      broadcast({ type: 'chat', blockId: chatId, activity: out.activity });
-      return c.json({ ok: true as const }, 200);
     })
     .doc31('/openapi.json', {
       openapi: '3.1.0',

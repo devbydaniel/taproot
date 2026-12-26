@@ -1,123 +1,157 @@
+import type { RunAgentInput } from '@ag-ui/core';
 import {
+  CHAT_MESSAGE_MAX,
   chatStatusData,
+  type ChatBroadcast,
   type Op,
-  type OpsBroadcast,
   type ServerMessage,
 } from '@taproot/shared';
-import { createHmac, timingSafeEqual } from 'node:crypto';
-import { createServer, type Server } from 'node:http';
+import {
+  createServer,
+  type IncomingMessage,
+  type Server,
+  type ServerResponse,
+} from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createApi } from '../app.js';
 import {
   createChatDispatch,
-  loadChatDispatchConfig,
+  loadAgentConfig,
   type ChatDispatch,
 } from './chatDispatch.js';
 import { getChatMessages, getChatStatus } from './chatQueries.js';
 import { createStore, type Store } from '../core/db.js';
 import { applyOps, ensurePage } from '../core/ops.js';
 
-const SECRET = 'test-secret';
+const TOKEN = 'test-token';
 
-interface Received {
-  url: string;
-  body: Record<string, unknown>;
-  /** the chat's status when the webhook arrived */
-  status: string | null;
+/** One run's stream, which the test writes to. */
+class FakeStream {
+  constructor(
+    readonly input: RunAgentInput,
+    private readonly res: ServerResponse,
+  ) {
+    res.writeHead(200, { 'content-type': 'text/event-stream' });
+    this.send({
+      type: 'RUN_STARTED',
+      threadId: input.threadId,
+      runId: input.runId,
+    });
+  }
+
+  /** the client closed the connection */
+  get isClosed() {
+    return this.res.destroyed;
+  }
+
+  send(...events: object[]) {
+    for (const event of events)
+      this.res.write(`data: ${JSON.stringify(event)}\n\n`);
+  }
+
+  message(messageId: string, ...deltas: string[]) {
+    this.send(
+      { type: 'TEXT_MESSAGE_START', messageId, role: 'assistant' },
+      ...deltas.map((delta) => ({
+        type: 'TEXT_MESSAGE_CONTENT',
+        messageId,
+        delta,
+      })),
+      { type: 'TEXT_MESSAGE_END', messageId },
+    );
+  }
+
+  finish(outcome?: object) {
+    const { threadId, runId } = this.input;
+    this.send({ type: 'RUN_FINISHED', threadId, runId, outcome });
+    this.res.end();
+  }
+
+  /** the connection breaks mid-run */
+  cut() {
+    this.res.destroy();
+  }
 }
 
 /**
- * A fake agentqueue: verifies the signature like the real one (401 without a
- * valid one) and answers each request with the next scripted status, 200
- * once the script runs out. `beforeAnswer` runs before a request is answered,
- * as a run that reports back to Taproot before its 2xx goes out.
+ * A fake AG-UI agent. `runs` are the runs it was asked for; `extras` turns on
+ * agentqueue's additions. Requests get the next scripted status, if any.
  */
-async function startFakeAgentqueue() {
-  const received: Received[] = [];
-  const script: number[] = [];
-  const hooks: { beforeAnswer?: (body: Received['body']) => Promise<void> } =
-    {};
+async function startFakeAgent() {
+  const agent = {
+    url: '',
+    runs: [] as FakeStream[],
+    requests: [] as string[],
+    extras: false,
+    script: [] as number[],
+    /** answers a request to attach to a run; null = 404 */
+    onAttach: (() => null) as (res: ServerResponse) => FakeStream | null,
+    close: () =>
+      new Promise<void>((resolve) => {
+        server.closeAllConnections();
+        server.close(() => resolve());
+      }),
+  };
+  const answer = (req: IncomingMessage, res: ServerResponse, body: string) => {
+    const path = req.url ?? '';
+    agent.requests.push(`${req.method} ${path}`);
+    if (req.headers.authorization !== `Bearer ${TOKEN}`)
+      return res.writeHead(401).end();
+    const status = agent.script.shift();
+    if (status !== undefined) return res.writeHead(status).end();
+    if (path === '/agent')
+      return agent.runs.push(
+        new FakeStream(JSON.parse(body) as RunAgentInput, res),
+      );
+    if (!agent.extras) return res.writeHead(404).end();
+    if (path === '/agent/capabilities')
+      return res.end(
+        JSON.stringify({ custom: { threadControl: { steer: true } } }),
+      );
+    if (path.endsWith('/stop')) return res.end('{}');
+    return agent.onAttach(res) ?? res.writeHead(404).end();
+  };
   const server: Server = createServer((req, res) => {
-    const chunks: Buffer[] = [];
-    req.on('data', (chunk: Buffer) => chunks.push(chunk));
-    req.on('end', () => {
-      const raw = Buffer.concat(chunks);
-      const expected = createHmac('sha256', SECRET).update(raw).digest();
-      const given = Buffer.from(
-        String(req.headers['taproot-signature']),
-        'hex',
-      );
-      const signed =
-        given.length === expected.length && timingSafeEqual(given, expected);
-      if (!signed || req.headers['content-type'] !== 'application/json') {
-        res.writeHead(401).end();
-        return;
-      }
-      const body = JSON.parse(raw.toString('utf8')) as Received['body'];
-      received.push({
-        url: req.url ?? '',
-        body,
-        status: getChatStatus(store, String(body.chatId)),
-      });
-      const status = script.shift() ?? 200;
-      void (hooks.beforeAnswer?.(body) ?? Promise.resolve()).then(() =>
-        res
-          .writeHead(status, { 'content-type': 'application/json' })
-          .end(status === 200 ? '{"ok":true}' : '{}'),
-      );
-    });
+    let body = '';
+    req.on('data', (chunk: Buffer) => (body += chunk.toString('utf8')));
+    req.on('end', () => answer(req, res, body));
   });
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
-  const { port } = server.address() as AddressInfo;
-  return {
-    url: `http://127.0.0.1:${port}`,
-    received,
-    hooks,
-    /** the statuses the next requests get */
-    answer: (...statuses: number[]) => script.push(...statuses),
-    close: () => new Promise<void>((resolve) => server.close(() => resolve())),
-  };
+  agent.url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/agent`;
+  return agent;
 }
 
 let store: Store;
-let fake: Awaited<ReturnType<typeof startFakeAgentqueue>>;
-let broadcast: ReturnType<typeof vi.fn>;
-let chat: ChatDispatch | undefined;
+let agent: Awaited<ReturnType<typeof startFakeAgent>>;
+let broadcast: ReturnType<typeof vi.fn<(message: ServerMessage) => void>>;
+let chat: ChatDispatch;
 let api: ReturnType<typeof createApi>;
 
 /**
- * The dispatcher under test, against the fake. Once per test: a dispatcher
- * delivers every user message its store commits.
+ * The dispatcher under test. Once per store: a dispatcher delivers every user
+ * message its store commits.
  */
-function setup({
-  secret = SECRET,
-  off = false,
-  fetch,
-}: { secret?: string; off?: boolean; fetch?: typeof globalThis.fetch } = {}) {
-  const config = { url: fake.url, signingSecret: secret, trigger: 'taproot' };
-  const dispatch = createChatDispatch(store, off ? null : config, {
+function setup({ token = TOKEN, off = false } = {}) {
+  chat = createChatDispatch(store, off ? null : { url: agent.url, token }, {
     broadcast,
-    fetch,
-    retryDelaysMs: [1, 1, 1],
+    startRetryDelaysMs: [1, 1, 1],
+    attachRetryDelaysMs: [1, 1, 1],
   });
-  chat = dispatch;
-  api = createApi(store, broadcast, null, dispatch);
-  return dispatch;
+  api = createApi(store, broadcast, null, chat);
 }
 
 beforeEach(async () => {
   store = createStore(':memory:');
-  fake = await startFakeAgentqueue();
+  agent = await startFakeAgent();
   broadcast = vi.fn();
-  chat = undefined;
-  // failed deliveries are logged
+  // failed runs are logged
   vi.spyOn(console, 'error').mockImplementation(() => {});
 });
 
 afterEach(async () => {
-  await chat?.settled();
-  await fake.close();
+  await agent.close();
+  await chat.settled();
   vi.restoreAllMocks();
 });
 
@@ -141,277 +175,334 @@ function createNestedChat() {
   return page;
 }
 
-const userMessage = (id: string, text = 'hello', blockId = 'c1'): Op => ({
-  type: 'add_chat_message',
-  id,
-  blockId,
-  role: 'user',
-  text,
-});
-
-/** Send ops the way a browser tab does, then wait for the deliveries. */
-async function postOps(ops: Op[]) {
+/** Send a user message the way a browser tab does. */
+async function say(id: string, text = 'hello') {
   const res = await api.request('/ops', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ clientId: 'tab', ops }),
+    body: JSON.stringify({
+      clientId: 'tab',
+      ops: [
+        { type: 'add_chat_message', id, blockId: 'c1', role: 'user', text },
+      ],
+    }),
   });
   expect(res.status).toBe(200);
-  await chat?.settled();
 }
 
-async function post(path: string) {
-  const res = await api.request(path, { method: 'POST' });
-  await chat?.settled();
-  return res;
+const post = (path: string) => api.request(path, { method: 'POST' });
+
+/** The nth run the agent got, once it is there. */
+async function runAt(index: number): Promise<FakeStream> {
+  await vi.waitFor(() => expect(agent.runs[index]).toBeDefined());
+  return agent.runs[index]!;
 }
 
-const messagesOf = () => getChatMessages(store, 'c1')?.messages ?? [];
+/** The chat as [role, text] pairs. */
+const transcript = () =>
+  (getChatMessages(store, 'c1')?.messages ?? []).map(({ role, text }) => [
+    role,
+    text,
+  ]);
+const status = () => getChatStatus(store, 'c1');
+const live = () =>
+  broadcast.mock.calls
+    .map(([message]) => message)
+    .filter((message): message is ChatBroadcast => message.type === 'chat');
+/** The messages of a run's input as [role, content] pairs. */
+const sent = (run: FakeStream) =>
+  run.input.messages.map((message) => [
+    message.role,
+    'content' in message ? message.content : null,
+  ]);
 
-describe('message delivery', () => {
-  it('sends a signed webhook with the context on the first message only', async () => {
+describe('a run', () => {
+  it('gets the message and where the chat sits', async () => {
     setup();
     const page = createNestedChat();
-    await postOps([userMessage('m1', 'draft the job ad')]);
-    await postOps([userMessage('m2', 'shorter please')]);
-
-    expect(fake.received.map((r) => r.url)).toEqual([
-      '/webhooks/taproot/taproot',
-      '/webhooks/taproot/taproot',
+    await say('m1', 'draft the job ad');
+    const { input } = await runAt(0);
+    expect(input).toMatchObject({
+      threadId: 'c1',
+      protocolVersion: '1.0',
+      messages: [{ id: 'm1', role: 'user', content: 'draft the job ad' }],
+      tools: [],
+    });
+    expect(input.context.map(({ value }) => value)).toEqual([
+      `Q1 (page id ${page.id})`,
+      '- Q1 hiring plan\n  - Senior backend role',
+      'c1',
     ]);
-    expect(fake.received[0]?.body).toEqual({
-      action: 'message',
-      chatId: 'c1',
-      messageId: 'm1',
-      text: 'draft the job ad',
-      page: { id: page.id, title: 'Q1' },
-      ancestors: ['Q1 hiring plan', 'Senior backend role'],
-      webhookTimestamp: expect.any(Number) as number,
-    });
-    expect(fake.received[1]?.body).toMatchObject({
-      messageId: 'm2',
-      text: 'shorter please',
-      page: { id: page.id, title: 'Q1' },
-      ancestors: null,
-    });
   });
 
-  it('sends an empty ancestor list for a top-level chat', async () => {
+  it('gets the current place of a chat that was moved', async () => {
     setup();
-    const page = ensurePage(store, 'Home');
+    createNestedChat();
+    await say('m1');
+    (await runAt(0)).finish();
+    await vi.waitFor(() => expect(status()).toBe('idle'));
     applyOps(store, [
-      {
-        type: 'create_block',
-        id: 'c1',
-        pageId: page.id,
-        parentId: null,
-        orderKey: 'a0',
-        text: '',
-      },
-      { type: 'set_kind', id: 'c1', kind: 'chat' },
+      { type: 'move_block', id: 'c1', parentId: null, orderKey: 'a1' },
     ]);
-    await postOps([userMessage('m1')]);
-    expect(fake.received[0]?.body.ancestors).toEqual([]);
+    await say('m2');
+    expect((await runAt(1)).input.context[1]?.value).toContain('top level');
   });
 
-  it('sets the chat working before sending and broadcasts it', async () => {
+  it('stores finished messages, shows the one being written, ends idle', async () => {
     setup();
     createNestedChat();
-    await postOps([userMessage('m1')]);
-    expect(fake.received[0]?.status).toBe('working');
-    expect(getChatStatus(store, 'c1')).toBe('working');
-    expect(broadcast).toHaveBeenLastCalledWith({
-      type: 'ops',
-      clientId: 'api',
-      ops: [{ type: 'update_data', id: 'c1', data: chatStatusData('working') }],
-    });
-  });
-
-  it('ends idle when the run reports done before the webhook is answered', async () => {
-    setup();
-    createNestedChat();
-    fake.hooks.beforeAnswer = async (body) => {
-      await api.request(`/agent/chats/${String(body.chatId)}/activities`, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ type: 'done' }),
-      });
-    };
-    await postOps([userMessage('m1')]);
-    expect(fake.received).toHaveLength(1);
-    expect(getChatStatus(store, 'c1')).toBe('idle');
-    // the status writes reach every tab in the order they were applied
-    const statuses = broadcast.mock.calls.flatMap(([message]) =>
-      (message as ServerMessage).type === 'ops'
-        ? (message as OpsBroadcast).ops.flatMap((op) =>
-            op.type === 'update_data' ? [op.data] : [],
-          )
-        : [],
+    await say('m1');
+    const run = await runAt(0);
+    expect(status()).toBe('working');
+    run.send(
+      { type: 'TEXT_MESSAGE_START', messageId: 'a', role: 'assistant' },
+      { type: 'TEXT_MESSAGE_CONTENT', messageId: 'a', delta: 'Let me ' },
+      { type: 'TEXT_MESSAGE_CONTENT', messageId: 'a', delta: 'look.' },
     );
-    expect(statuses).toEqual([
-      chatStatusData('working'),
-      chatStatusData('idle'),
-    ]);
-  });
-
-  it('sends nothing for a replayed op', async () => {
-    setup();
-    createNestedChat();
-    await postOps([userMessage('m1')]);
-    await postOps([userMessage('m1')]);
-    expect(fake.received).toHaveLength(1);
-  });
-
-  it("sends nothing for assistant messages or ops that don't store one", async () => {
-    setup();
-    createNestedChat();
-    await postOps([
-      {
-        type: 'add_chat_message',
-        id: 'a1',
-        blockId: 'c1',
-        role: 'assistant',
-        text: 'hi',
-      },
-      userMessage('m1', 'hello', 'gone'),
-      { type: 'update_text', id: 'c1', text: 'title' },
-    ]);
-    expect(fake.received).toEqual([]);
-  });
-
-  it("delivers one chat's messages in order", async () => {
-    setup();
-    createNestedChat();
-    fake.answer(503);
-    await postOps([userMessage('m1', 'one'), userMessage('m2', 'two')]);
-    expect(fake.received.map((r) => r.body.messageId)).toEqual([
-      'm1',
-      'm1',
-      'm2',
-    ]);
-  });
-
-  it('an unsigned or wrongly signed webhook is rejected by agentqueue', async () => {
-    createNestedChat();
-    setup({ secret: 'wrong-secret' });
-    await postOps([userMessage('m1')]);
-    expect(fake.received).toEqual([]);
-    expect(messagesOf().at(-1)).toMatchObject({
-      role: 'error',
-      text: 'Not delivered to the assistant: agentqueue answered 401 Unauthorized',
+    await vi.waitFor(() =>
+      expect(live().at(-1)?.draft?.text).toBe('Let me look.'),
+    );
+    expect(transcript()).toEqual([['user', 'hello']]);
+    const draftId = live().at(-1)!.draft!.id;
+    run.send({ type: 'TEXT_MESSAGE_END', messageId: 'a' });
+    await vi.waitFor(() => expect(live().at(-1)?.draft).toBeNull());
+    // the draft and the stored message are the same one to the client
+    expect(getChatMessages(store, 'c1')?.messages[1]).toMatchObject({
+      id: draftId,
+      text: 'Let me look.',
     });
+
+    run.send(
+      { type: 'TOOL_CALL_START', toolCallId: 't', toolCallName: 'bash' },
+      { type: 'TOOL_CALL_ARGS', toolCallId: 't', delta: '{"command":' },
+      { type: 'TOOL_CALL_ARGS', toolCallId: 't', delta: '"ls"}' },
+      { type: 'TOOL_CALL_END', toolCallId: 't' },
+    );
+    await vi.waitFor(() => expect(live().at(-1)?.activity).toBe('bash `ls`'));
+    run.message('b', 'Done.');
+    run.finish({ type: 'success' });
+    await vi.waitFor(() => expect(status()).toBe('idle'));
+    expect(transcript()).toEqual([
+      ['user', 'hello'],
+      ['assistant', 'Let me look.'],
+      ['assistant', 'Done.'],
+    ]);
+    expect(live().at(-1)).toMatchObject({ activity: null, draft: null });
+  });
+
+  it('understands chunks, snapshots and ids that repeat in every run', async () => {
+    setup();
+    createNestedChat();
+    await say('m1', 'one');
+    const first = await runAt(0);
+    first.send(
+      { type: 'TEXT_MESSAGE_CHUNK', messageId: '1', delta: 'Hel' },
+      { type: 'TEXT_MESSAGE_CHUNK', delta: 'lo.' },
+      { type: 'STATE_SNAPSHOT', snapshot: {} },
+      {
+        type: 'MESSAGES_SNAPSHOT',
+        messages: [
+          { id: 'm1', role: 'user', content: 'one' },
+          { id: '1', role: 'assistant', content: 'Hello.' },
+          { id: '2', role: 'assistant', content: 'More.' },
+        ],
+      },
+    );
+    first.finish();
+    await vi.waitFor(() => expect(status()).toBe('idle'));
+    await say('m2', 'two');
+    const second = await runAt(1);
+    second.message('1', 'Again.');
+    second.finish();
+    await vi.waitFor(() => expect(status()).toBe('idle'));
+    expect(transcript()).toEqual([
+      ['user', 'one'],
+      ['assistant', 'Hello.'],
+      ['assistant', 'More.'],
+      ['user', 'two'],
+      ['assistant', 'Again.'],
+    ]);
+    expect(sent(second)).toEqual([
+      ['user', 'one'],
+      ['assistant', 'Hello.'],
+      ['assistant', 'More.'],
+      ['user', 'two'],
+    ]);
+  });
+
+  it('stores what failed, and what was written before', async () => {
+    setup();
+    createNestedChat();
+    await say('m1');
+    const run = await runAt(0);
+    run.send(
+      { type: 'TEXT_MESSAGE_START', messageId: 'a', role: 'assistant' },
+      { type: 'TEXT_MESSAGE_CONTENT', messageId: 'a', delta: 'Half' },
+      { type: 'RUN_ERROR', message: 'model overloaded' },
+    );
+    await vi.waitFor(() => expect(status()).toBe('idle'));
+    expect(transcript().slice(1)).toEqual([
+      ['assistant', 'Half'],
+      ['error', 'model overloaded'],
+    ]);
+  });
+
+  it('cuts a message that is too long to store', async () => {
+    setup();
+    createNestedChat();
+    await say('m1');
+    const run = await runAt(0);
+    run.message('a', 'x'.repeat(CHAT_MESSAGE_MAX + 10));
+    run.finish();
+    await vi.waitFor(() => expect(status()).toBe('idle'));
+    const text = transcript()[1]?.[1];
+    expect(text).toHaveLength(CHAT_MESSAGE_MAX);
+    expect(text?.endsWith('…')).toBe(true);
+  });
+
+  it('says when the agent stopped by itself or wants a decision', async () => {
+    setup();
+    createNestedChat();
+    await say('m1');
+    (await runAt(0)).finish({ type: 'cancelled' });
+    await vi.waitFor(() => expect(transcript().at(-1)?.[0]).toBe('stopped'));
+    await say('m2');
+    (await runAt(1)).finish({
+      type: 'interrupt',
+      interrupts: [{ id: 'i', reason: 'confirmation', message: 'Delete it?' }],
+    });
+    await vi.waitFor(() =>
+      expect(transcript().at(-1)?.[1]).toContain('Delete it?'),
+    );
+    expect(status()).toBe('idle');
+  });
+
+  it('starts none for a replayed op or a deleted chat', async () => {
+    setup();
+    createNestedChat();
+    await say('m1');
+    await say('m1');
+    (await runAt(0)).finish();
+    await chat.settled();
+    applyOps(store, [{ type: 'delete_block', id: 'c1' }]);
+    await say('m2');
+    await chat.settled();
+    expect(agent.runs).toHaveLength(1);
   });
 });
 
-describe('delivery failures', () => {
-  it('delivers on the retry after a 503', async () => {
+describe('a message sent while the agent works', () => {
+  it('waits for the run to end with a plain AG-UI agent', async () => {
     setup();
     createNestedChat();
-    fake.answer(503);
-    await postOps([userMessage('m1')]);
-    expect(fake.received).toHaveLength(2);
-    expect(fake.received[1]?.body).toMatchObject({ messageId: 'm1' });
-    expect(messagesOf().map((m) => m.role)).toEqual(['user']);
-    expect(getChatStatus(store, 'c1')).toBe('working');
-  });
-
-  it('stores one error notice and goes idle when every attempt fails', async () => {
-    setup();
-    createNestedChat();
-    applyOps(store, [
-      { type: 'update_data', id: 'c1', data: chatStatusData('working') },
+    await say('m1', 'one');
+    const first = await runAt(0);
+    await say('m2', 'two');
+    await say('m3', 'three');
+    first.message('a', 'First.');
+    await vi.waitFor(() => expect(transcript()).toHaveLength(4));
+    expect(agent.runs).toHaveLength(1);
+    first.finish();
+    const second = await runAt(1);
+    // in the order of the conversation, and without the one still waiting
+    expect(sent(second)).toEqual([
+      ['user', 'one'],
+      ['assistant', 'First.'],
+      ['user', 'two'],
     ]);
-    fake.answer(503, 503, 503, 503);
-    await postOps([userMessage('m1')]);
-    // the first attempt and three retries
-    expect(fake.received).toHaveLength(4);
-    expect(messagesOf()).toMatchObject([
-      { role: 'user' },
-      {
-        role: 'error',
-        text: 'Not delivered to the assistant: agentqueue answered 503 Service Unavailable',
-      },
-    ]);
-    expect(getChatStatus(store, 'c1')).toBe('idle');
-    expect(broadcast).toHaveBeenLastCalledWith({
-      type: 'ops',
-      clientId: 'api',
-      ops: [
-        expect.objectContaining({ type: 'add_chat_message', role: 'error' }),
-        { type: 'update_data', id: 'c1', data: chatStatusData('idle') },
-      ],
-    });
+    second.finish();
+    expect(sent(await runAt(2)).at(-1)).toEqual(['user', 'three']);
+    (await runAt(2)).finish();
   });
 
-  it('does not retry a 4xx', async () => {
+  it('goes out at once when the agent can take it', async () => {
     setup();
+    agent.extras = true;
     createNestedChat();
-    fake.answer(400);
-    await postOps([userMessage('m1')]);
-    expect(fake.received).toHaveLength(1);
-    expect(fake.received[0]?.status).toBe('working');
-    expect(messagesOf().at(-1)).toMatchObject({
-      role: 'error',
-      text: 'Not delivered to the assistant: agentqueue answered 400 Bad Request',
-    });
-    expect(getChatStatus(store, 'c1')).toBe('idle');
-  });
-
-  it('retries network errors and names them in the notice', async () => {
-    createNestedChat();
-    await fake.close();
-    const fetchSpy = vi.fn(globalThis.fetch);
-    const dispatch = setup({ fetch: fetchSpy });
-    applyOps(store, [userMessage('m1')]);
-    await dispatch.settled();
-    expect(fetchSpy).toHaveBeenCalledTimes(4);
-    expect(messagesOf().at(-1)?.text).toMatch(
-      /^Not delivered to the assistant: fetch failed: .*ECONNREFUSED/,
-    );
-    fake = await startFakeAgentqueue(); // for afterEach
-  });
-
-  it('drops the outcome when the chat was deleted meanwhile', async () => {
-    const dispatch = setup();
-    createNestedChat();
-    fake.answer(503);
-    applyOps(store, [userMessage('m1')]);
-    applyOps(store, [{ type: 'delete_block', id: 'c1' }]);
-    await dispatch.settled();
-    expect(getChatStatus(store, 'c1')).toBeNull();
-    expect(broadcast).not.toHaveBeenCalled();
+    await say('m1', 'one');
+    const first = await runAt(0);
+    await say('m2', 'two');
+    const second = await runAt(1);
+    // the agent read it: the first run ends, the answer goes on in the second
+    first.message('a', 'Working on one.');
+    first.finish({ type: 'cancelled' });
+    second.message('b', 'Both done.');
+    second.finish();
+    await vi.waitFor(() => expect(status()).toBe('idle'));
+    expect(transcript()).toEqual([
+      ['user', 'one'],
+      ['user', 'two'],
+      ['assistant', 'Working on one.'],
+      ['assistant', 'Both done.'],
+    ]);
   });
 });
 
 describe('stop', () => {
-  it('sends stop and leaves the outcome to agentqueue', async () => {
+  it('keeps what was written, closes the connection and tells the agent', async () => {
     setup();
+    agent.extras = true;
     createNestedChat();
-    await postOps([userMessage('m1')]);
-    const res = await post('/chats/c1/stop');
-    expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ ok: true });
-    expect(fake.received[1]?.body).toEqual({
-      action: 'stop',
-      chatId: 'c1',
-      webhookTimestamp: expect.any(Number) as number,
-    });
-    // the stopped notice comes as agentqueue's `stopped` activity
-    expect(messagesOf().map((m) => m.role)).toEqual(['user']);
-    expect(getChatStatus(store, 'c1')).toBe('working');
+    await say('m1');
+    const run = await runAt(0);
+    run.send(
+      { type: 'TEXT_MESSAGE_START', messageId: 'a', role: 'assistant' },
+      { type: 'TEXT_MESSAGE_CONTENT', messageId: 'a', delta: 'Half a' },
+    );
+    await vi.waitFor(() => expect(live().at(-1)?.draft?.text).toBe('Half a'));
+    expect((await post('/chats/c1/stop')).status).toBe(200);
+    expect(status()).toBe('idle');
+    await chat.settled();
+    expect(transcript().slice(1)).toEqual([
+      ['assistant', 'Half a'],
+      ['stopped', 'Stopped'],
+    ]);
+    expect(live().at(-1)).toMatchObject({ activity: null, draft: null });
+    await vi.waitFor(() => expect(run.isClosed).toBe(true));
+    expect(agent.requests.at(-1)).toBe('POST /agent/threads/c1/stop');
   });
 
-  it('resets the chat itself when stop cannot be delivered', async () => {
+  it('needs nothing but the closed connection from other agents', async () => {
     setup();
     createNestedChat();
-    await postOps([userMessage('m1')]);
-    fake.answer(404);
+    await say('m1');
+    const run = await runAt(0);
     await post('/chats/c1/stop');
-    expect(getChatStatus(store, 'c1')).toBe('idle');
-    expect(messagesOf().at(-1)).toMatchObject({
-      role: 'error',
-      text: 'Stop not delivered to the assistant: agentqueue answered 404 Not Found',
-    });
+    await chat.settled();
+    await vi.waitFor(() => expect(run.isClosed).toBe(true));
+    expect(transcript().at(-1)).toEqual(['stopped', 'Stopped']);
+  });
+
+  it('drops waiting messages, and reaches the agent before the next one', async () => {
+    setup();
+    createNestedChat();
+    await say('m1');
+    await runAt(0);
+    await say('m2', 'never sent');
+    agent.extras = true;
+    await post('/chats/c1/stop');
+    await say('m3', 'next');
+    const next = await runAt(1);
+    expect(sent(next).at(-1)).toEqual(['user', 'next']);
+    expect(agent.requests.slice(-2)).toEqual([
+      'POST /agent/threads/c1/stop',
+      'POST /agent',
+    ]);
+    next.finish();
+    await vi.waitFor(() => expect(status()).toBe('idle'));
+  });
+
+  it('warns when the agent could not be told', async () => {
+    setup();
+    agent.extras = true;
+    createNestedChat();
+    await say('m1');
+    await runAt(0);
+    agent.script = [503, 503, 503, 503];
+    await post('/chats/c1/stop');
+    await chat.settled();
+    expect(transcript().at(-1)?.[1]).toMatch(/may still be working: .*503/);
+    expect(status()).toBe('idle');
   });
 
   it('404s for a missing or non-chat block', async () => {
@@ -419,155 +510,229 @@ describe('stop', () => {
     createNestedChat();
     expect((await post('/chats/nope/stop')).status).toBe(404);
     expect((await post('/chats/p1/stop')).status).toBe(404);
-    expect(fake.received).toEqual([]);
   });
 });
 
-describe('retry', () => {
-  async function undelivered() {
+describe('a broken connection', () => {
+  it('is picked up again without storing anything twice', async () => {
+    setup();
+    agent.extras = true;
     createNestedChat();
-    fake.answer(400);
-    await postOps([userMessage('m1', 'draft the job ad')]);
-    expect(messagesOf().map((m) => m.role)).toEqual(['user', 'error']);
-  }
-
-  it('re-sends the latest user message without storing a new one', async () => {
-    setup();
-    await undelivered();
-    const res = await post('/chats/c1/retry');
-    expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ ok: true });
-    expect(fake.received).toHaveLength(2);
-    expect(fake.received[1]?.body).toMatchObject({
-      action: 'message',
-      messageId: 'm1',
-      text: 'draft the job ad',
-      // still the chat's first message: the context goes along
-      ancestors: ['Q1 hiring plan', 'Senior backend role'],
-    });
-    expect(fake.received[1]?.status).toBe('working');
-    expect(messagesOf().map((m) => m.role)).toEqual(['user', 'error']);
-    expect(getChatStatus(store, 'c1')).toBe('working');
-  });
-
-  it('ends idle when the run reports stopped before the retry is answered', async () => {
-    setup();
-    await undelivered();
-    fake.hooks.beforeAnswer = async (body) => {
-      await api.request(`/agent/chats/${String(body.chatId)}/activities`, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ type: 'stopped' }),
-      });
+    await say('m1');
+    const run = await runAt(0);
+    run.message('a', 'First.');
+    await vi.waitFor(() => expect(transcript()).toHaveLength(2));
+    agent.onAttach = (res) => {
+      const again = new FakeStream(run.input, res);
+      again.message('a', 'First.');
+      again.message('b', 'Second.');
+      again.finish();
+      return again;
     };
-    expect((await post('/chats/c1/retry')).status).toBe(200);
-    expect(getChatStatus(store, 'c1')).toBe('idle');
-    expect(messagesOf().map((m) => m.role)).toEqual([
-      'user',
-      'error',
-      'stopped',
+    run.cut();
+    await vi.waitFor(() => expect(status()).toBe('idle'));
+    expect(transcript().slice(1)).toEqual([
+      ['assistant', 'First.'],
+      ['assistant', 'Second.'],
     ]);
+    expect(agent.requests.at(-1)).toBe(
+      `GET /agent/threads/c1/runs/${run.input.runId}`,
+    );
+    expect(agent.runs).toHaveLength(1);
   });
 
-  it('refuses a second retry while the first is in flight or the run works', async () => {
-    setup();
-    await undelivered();
-    const retry = () => api.request('/chats/c1/retry', { method: 'POST' });
-    expect((await retry()).status).toBe(200);
-    expect((await retry()).status).toBe(409); // still being delivered
-    await chat?.settled();
-    expect(getChatStatus(store, 'c1')).toBe('working');
-    expect((await post('/chats/c1/retry')).status).toBe(409);
-    expect(fake.received).toHaveLength(2);
-  });
-
-  it('refuses when the last delivery did not fail', async () => {
+  it('ends the run when it cannot be picked up, and offers Retry', async () => {
     setup();
     createNestedChat();
+    await say('m1', 'the question');
+    (await runAt(0)).cut();
+    await vi.waitFor(() => expect(status()).toBe('idle'));
+    expect(transcript().at(-1)).toEqual([
+      'error',
+      'The connection to the assistant was lost: the run can’t be picked up again',
+    ]);
+    expect((await post('/chats/c1/retry')).status).toBe(200);
+    const again = await runAt(1);
+    expect(sent(again)).toEqual([['user', 'the question']]);
+    again.finish();
+    await vi.waitFor(() => expect(status()).toBe('idle'));
+  });
+
+  it('gives up when it keeps breaking', async () => {
+    setup();
+    agent.extras = true;
+    createNestedChat();
+    await say('m1');
+    const run = await runAt(0);
+    agent.onAttach = (res) => {
+      const again = new FakeStream(run.input, res);
+      setTimeout(() => again.cut(), 1);
+      return again;
+    };
+    run.cut();
+    await vi.waitFor(() => expect(status()).toBe('idle'));
+    expect(transcript().at(-1)?.[1]).toContain('keeps breaking');
+  });
+});
+
+describe('a restart of Taproot', () => {
+  it('picks up the run that was working', async () => {
+    createNestedChat();
+    applyOps(store, [
+      { type: 'update_data', id: 'c1', data: chatStatusData(['r1']) },
+    ]);
+    agent.extras = true;
+    agent.onAttach = (res) => {
+      const run = new FakeStream(
+        { threadId: 'c1', runId: 'r1' } as RunAgentInput,
+        res,
+      );
+      run.message('a', 'Finished meanwhile.');
+      run.finish();
+      return run;
+    };
+    setup();
+    chat.resume();
+    await vi.waitFor(() => expect(status()).toBe('idle'));
+    expect(transcript()).toEqual([['assistant', 'Finished meanwhile.']]);
+  });
+
+  it('stores the id of the run it would pick up', async () => {
+    setup();
+    createNestedChat();
+    await say('m1');
+    const { input } = await runAt(0);
+    expect(broadcast).toHaveBeenCalledWith({
+      type: 'ops',
+      clientId: 'api',
+      ops: [
+        {
+          type: 'update_data',
+          id: 'c1',
+          data: chatStatusData([input.runId]),
+        },
+      ],
+    });
+  });
+
+  it('frees a chat left working by a version without run ids', async () => {
+    createNestedChat();
+    applyOps(store, [
+      { type: 'update_data', id: 'c1', data: '{"status":"working"}' },
+    ]);
+    setup();
+    chat.resume();
+    await chat.settled();
+    expect(status()).toBe('idle');
+    expect(transcript().at(-1)?.[1]).toContain('Taproot was restarted');
+  });
+});
+
+describe('delivery', () => {
+  it('tries again after a server error', async () => {
+    setup();
+    createNestedChat();
+    agent.script = [503, 502];
+    await say('m1');
+    (await runAt(0)).finish();
+    await vi.waitFor(() => expect(status()).toBe('idle'));
+    expect(transcript()).toEqual([['user', 'hello']]);
+  });
+
+  it('gives up with a notice, and Retry sends the message again', async () => {
+    setup();
+    createNestedChat();
+    agent.script = [503, 503, 503, 503];
+    await say('m1', 'draft the job ad');
+    await chat.settled();
+    expect(transcript().at(-1)).toEqual([
+      'error',
+      'Not delivered to the assistant: the agent answered 503 Service Unavailable',
+    ]);
+    expect(status()).toBe('idle');
+
+    expect((await post('/chats/c1/retry')).status).toBe(200);
     expect((await post('/chats/c1/retry')).status).toBe(409);
-    await postOps([userMessage('m1')]);
+    const run = await runAt(0);
+    expect((await post('/chats/c1/retry')).status).toBe(409);
+    expect(sent(run)).toEqual([['user', 'draft the job ad']]);
+    run.finish();
+    await vi.waitFor(() => expect(status()).toBe('idle'));
+    expect((await post('/chats/c1/retry')).status).toBe(200);
+    (await runAt(1)).finish();
+  });
+
+  it('does not repeat a refused request', async () => {
+    setup({ token: 'wrong' });
+    createNestedChat();
+    await say('m1');
+    await chat.settled();
+    expect(agent.requests).toEqual(['POST /agent']);
+    expect(transcript().at(-1)?.[1]).toContain('401 Unauthorized');
+  });
+
+  it('names what is wrong with the network', async () => {
+    setup();
+    createNestedChat();
+    await agent.close();
+    await say('m1');
+    await chat.settled();
+    expect(transcript().at(-1)?.[1]).toMatch(
+      /^Not delivered to the assistant: fetch failed: .*ECONNREFUSED/,
+    );
+    agent = await startFakeAgent(); // for afterEach
+  });
+
+  it('refuses a retry when nothing failed', async () => {
+    setup();
+    createNestedChat();
     expect((await post('/chats/c1/retry')).status).toBe(409);
     expect((await post('/chats/nope/retry')).status).toBe(404);
-    expect(fake.received).toHaveLength(1);
   });
 });
 
 describe('configuration', () => {
-  it('reads the env, with the trigger defaulting to taproot', () => {
+  it('reads the URL and the optional token', () => {
     expect(
-      loadChatDispatchConfig({
-        TAPROOT_AGENTQUEUE_URL: ' http://agentqueue:3000 ',
-        TAPROOT_AGENTQUEUE_SIGNING_SECRET: 's3cret',
+      loadAgentConfig({
+        TAPROOT_AGENT_URL: ' http://agentqueue:3000/ag-ui/assistant ',
+        TAPROOT_AGENT_TOKEN: 's3cret\n',
       }),
     ).toEqual({
-      url: 'http://agentqueue:3000',
-      signingSecret: 's3cret',
-      trigger: 'taproot',
+      url: 'http://agentqueue:3000/ag-ui/assistant',
+      token: 's3cret',
     });
     expect(
-      loadChatDispatchConfig({
-        TAPROOT_AGENTQUEUE_URL: 'http://agentqueue:3000',
-        TAPROOT_AGENTQUEUE_SIGNING_SECRET: 's3cret',
-        TAPROOT_AGENTQUEUE_TRIGGER: 'other',
-      })?.trigger,
-    ).toBe('other');
+      loadAgentConfig({ TAPROOT_AGENT_URL: 'https://agent.example' })?.token,
+    ).toBeNull();
   });
 
-  it('is off without the URL or the secret, warning when only one is set', () => {
+  it('is off without a URL, warning about mistakes and old settings', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    try {
-      expect(loadChatDispatchConfig({})).toBeNull();
-      expect(warn).not.toHaveBeenCalled();
-      expect(
-        loadChatDispatchConfig({ TAPROOT_AGENTQUEUE_URL: 'http://aq:3000' }),
-      ).toBeNull();
-      expect(
-        loadChatDispatchConfig({
-          TAPROOT_AGENTQUEUE_URL: 'not a url',
-          TAPROOT_AGENTQUEUE_SIGNING_SECRET: 's3cret',
-        }),
-      ).toBeNull();
-      expect(warn).toHaveBeenCalledTimes(2);
-    } finally {
-      warn.mockRestore();
-    }
+    setup({ off: true });
+    expect(loadAgentConfig({})).toBeNull();
+    expect(warn).not.toHaveBeenCalled();
+    expect(loadAgentConfig({ TAPROOT_AGENT_URL: 'agent:3000' })).toBeNull();
+    expect(
+      loadAgentConfig({ TAPROOT_AGENTQUEUE_URL: 'http://aq:3000' }),
+    ).toBeNull();
+    expect(warn).toHaveBeenCalledTimes(2);
+    expect(warn.mock.lastCall?.[0]).toContain('TAPROOT_AGENT_URL');
   });
 
-  it('reports configured when on', async () => {
-    setup();
-    const res = await api.request('/chats/config');
-    expect(await res.json()).toEqual({ configured: true });
-  });
-
-  it('sends nothing with the env unset and says not configured', async () => {
+  it('sends nothing when off, and stop still frees a stuck chat', async () => {
+    setup({ off: true });
     createNestedChat();
-    const fetchSpy = vi.fn(globalThis.fetch);
-    chat = createChatDispatch(store, loadChatDispatchConfig({}), {
-      broadcast,
-      fetch: fetchSpy,
-    });
-    api = createApi(store, broadcast, null, chat);
-    await postOps([userMessage('m1')]);
+    applyOps(store, [
+      { type: 'update_data', id: 'c1', data: chatStatusData(['r1']) },
+    ]);
+    await say('m1');
     expect(await (await api.request('/chats/config')).json()).toEqual({
       configured: false,
     });
     expect((await post('/chats/c1/retry')).status).toBe(503);
-    expect(fetchSpy).not.toHaveBeenCalled();
-    expect(fake.received).toEqual([]);
-    expect(getChatStatus(store, 'c1')).toBe('idle');
-  });
-
-  it('stop still ends a stuck chat when chat is off', async () => {
-    createNestedChat();
-    applyOps(store, [
-      { type: 'update_data', id: 'c1', data: chatStatusData('working') },
-    ]);
-    setup({ off: true });
     expect((await post('/chats/c1/stop')).status).toBe(200);
-    expect(getChatStatus(store, 'c1')).toBe('idle');
-    expect(messagesOf().at(-1)).toMatchObject({
-      role: 'error',
-      text: "Stop not delivered to the assistant: chat isn't configured on the server",
-    });
+    expect(status()).toBe('idle');
+    expect(agent.requests).toEqual([]);
   });
 });

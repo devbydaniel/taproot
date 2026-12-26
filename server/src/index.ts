@@ -12,10 +12,7 @@ import {
   createCalendarSync,
   loadCalendarConfig,
 } from './calendar/calendarSync.js';
-import {
-  createChatDispatch,
-  loadChatDispatchConfig,
-} from './chat/chatDispatch.js';
+import { createChatDispatch, loadAgentConfig } from './chat/chatDispatch.js';
 import { createStore } from './core/db.js';
 import { reindexTasks } from './core/ops.js';
 import { seedIfEmpty } from './core/seed.js';
@@ -65,10 +62,11 @@ app.get(
 
 // Google calendar mirror; off (tasks-only calendar) without credentials
 const calendarConfig = loadCalendarConfig(process.env);
-// chat messages to the assistant via agentqueue; off without its URL/secret
-const chat = createChatDispatch(store, loadChatDispatchConfig(process.env), {
+// chats with an AG-UI agent; off without its URL
+const chat = createChatDispatch(store, loadAgentConfig(process.env), {
   broadcast,
 });
+chat.resume();
 app.route(
   '/api',
   createApi(store, broadcast, calendarConfig?.calendarId ?? null, chat, auth),

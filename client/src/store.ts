@@ -5,6 +5,7 @@ import {
   renamePageReferences,
   type Block,
   type BlockRefCounts,
+  type ChatDraft,
   type ChatMessage,
   type Op,
   type Page,
@@ -41,6 +42,8 @@ interface OutlineState {
   chatMessages: Record<string, ChatMessage[]>;
   /** temporary tool status per chat block id, from ChatBroadcast; never stored */
   chatActivity: Record<string, string>;
+  /** the assistant message being written per chat, from ChatBroadcast */
+  chatDrafts: Record<string, ChatDraft>;
   /**
    * the latest reply read per chat block id, from mark_chat_seen ops (local
    * and remote) — clears "needs attention" before the chats list refetches
@@ -76,6 +79,8 @@ interface OutlineState {
   /** replace one chat's messages with a fresh server snapshot */
   loadChatMessages: (blockId: string, messages: ChatMessage[]) => void;
   /** a chat's latest tool status; null clears it */
+  /** what the chat's assistant is writing right now; null clears it */
+  setChatDraft: (blockId: string, draft: ChatDraft | null) => void;
   setChatActivity: (blockId: string, activity: string | null) => void;
   applyOps: (ops: Op[]) => void;
   bumpRemoteEpoch: () => void;
@@ -391,6 +396,7 @@ export const useStore = create<OutlineState>((set) => ({
   blockRefCounts: {},
   chatMessages: {},
   chatActivity: {},
+  chatDrafts: {},
   chatSeen: {},
   focused: null,
   openDrawingId: null,
@@ -450,6 +456,13 @@ export const useStore = create<OutlineState>((set) => ({
     set((state) => ({
       chatMessages: { ...state.chatMessages, [blockId]: messages },
     })),
+  setChatDraft: (blockId, draft) =>
+    set((state) => {
+      const { [blockId]: _previous, ...rest } = state.chatDrafts;
+      return {
+        chatDrafts: draft === null ? rest : { ...rest, [blockId]: draft },
+      };
+    }),
   setChatActivity: (blockId, activity) =>
     set((state) => {
       const { [blockId]: _previous, ...rest } = state.chatActivity;

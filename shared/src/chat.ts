@@ -21,9 +21,27 @@ export function chatStatus(data: string | null): ChatStatus {
   }
 }
 
-/** The `data` payload that stores a chat status (written with update_data). */
-export function chatStatusData(status: ChatStatus): string {
-  return JSON.stringify({ status });
+/**
+ * The `data` payload of a chat (written with update_data): working while it
+ * has runs. Their ids let the server find them again after a restart.
+ */
+export function chatStatusData(runIds: readonly string[]): string {
+  const status: ChatStatus = runIds.length > 0 ? 'working' : 'idle';
+  return JSON.stringify(runIds.length > 0 ? { status, runIds } : { status });
+}
+
+/** The runs a chat's `data` names; empty when there are none, or unreadable. */
+export function chatRunIds(data: string | null): string[] {
+  if (data === null) return [];
+  try {
+    const parsed = JSON.parse(data) as { runIds?: unknown } | null;
+    const runIds: unknown[] = Array.isArray(parsed?.runIds)
+      ? parsed.runIds
+      : [];
+    return runIds.filter((id): id is string => typeof id === 'string');
+  } catch {
+    return [];
+  }
 }
 
 /** the roles that want the user's eyes: what the assistant said, or that it broke */
@@ -58,12 +76,22 @@ export function notDeliveredNotice(reason: string): string {
   return `${NOT_DELIVERED_PREFIX}${reason}`;
 }
 
-/** Whether a message is a failed-delivery notice — the one Retry is for. */
-export function isNotDeliveredNotice(
+const CONNECTION_LOST_PREFIX = 'The connection to the assistant was lost: ';
+
+/** The `error` notice stored when the rest of an answer couldn't be fetched. */
+export function connectionLostNotice(reason: string): string {
+  return `${CONNECTION_LOST_PREFIX}${reason}`;
+}
+
+/** Whether Retry can help: the message, or its answer, got lost on the way. */
+export function isRetryableNotice(
   message: Pick<ChatMessage, 'role' | 'text'>,
 ): boolean {
   return (
-    message.role === 'error' && message.text.startsWith(NOT_DELIVERED_PREFIX)
+    message.role === 'error' &&
+    [NOT_DELIVERED_PREFIX, CONNECTION_LOST_PREFIX].some((prefix) =>
+      message.text.startsWith(prefix),
+    )
   );
 }
 

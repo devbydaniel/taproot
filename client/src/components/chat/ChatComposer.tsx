@@ -16,7 +16,7 @@ function disabledHint(
 ): string | null {
   if (!online) return 'You are offline. Chats need a connection to Taproot.';
   if (configured === false)
-    return 'Chat isn’t configured on this server: set TAPROOT_AGENTQUEUE_URL and TAPROOT_AGENTQUEUE_SIGNING_SECRET.';
+    return 'Chat isn’t configured on this server: set TAPROOT_AGENT_URL.';
   return null;
 }
 

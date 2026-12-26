@@ -186,7 +186,7 @@ Completing a repeating task creates the next one. Rules can be `every day`, `eve
 
 A chat is a bullet in your outline. Type `/chat` in a bullet, and the conversation opens next to your notes. The chat stays where you started it, so you find it again next to what it was about.
 
-**Where you put the chat decides what the agent knows.** With your first message, it gets the title of the page and every bullet above the chat, from the outermost to its direct parent. Take this outline on the page "Kitchen renovation":
+**Where you put the chat decides what the agent knows.** With each message, it gets the title of the page and every bullet above the chat, from the outermost to its direct parent. Take this outline on the page "Kitchen renovation":
 
 ```
 - Budget
@@ -197,50 +197,58 @@ A chat is a bullet in your outline. Type `/chat` in a bullet, and the conversati
   - Induction needs its own circuit, ask [[Sam]]
 ```
 
-The agent receives:
+Along with your question, the agent receives:
 
 ```
-[This chat sits on the Taproot page "Kitchen renovation" (page id Yd35fC26…), under these bullets, outermost first:]
+The Taproot page this chat is on:
+Kitchen renovation (page id Yd35fC26…)
+
+The bullets above this chat in the page's outline, outermost first:
 - Open questions
   - Does the drain have enough fall on the new wall?
-
-How much fall does it need?
 ```
 
 So you can ask "How much fall does it need?" without explaining what "it" is. The chat shows this context below its title.
 
 - **Only the parents are sent.** The other bullets on the page, here the budget and the induction question, are not. If the agent should know something from the start, put it in a parent bullet or in your message.
 - **The agent can look up the rest itself** if you give it access to the [agent API](#agent-api). Links in the parent bullets tell it which pages to read.
-- **The context is sent once**, with the first message. Moving the chat or editing its parents later doesn't update it.
+- **The context is always current.** Move the chat or edit its parents, and the agent knows with your next message. A message you send while it is still working doesn't update the context.
 - **A chat at the top level** of a page only gets the page title. "New chat" on the Chats page starts one on today's journal page.
 
 You don't have to wait for an answer: the agent keeps working when you close the chat, and the sidebar shows which chats are running or have a new reply. You can send more messages while it works, or stop it.
 
 ### Set up chats
 
-Taproot doesn't include an agent. It sends your messages to [agentqueue](https://github.com/devbydaniel/agentqueue-v2), which runs the agent on your own server and posts the answers back. The agent can run commands on that machine, so only give people you trust access to your Taproot.
+Taproot doesn't include an agent. It connects to any agent that speaks [AG-UI](https://docs.ag-ui.com), an open protocol that many agent frameworks support. Set its address under `environment` in `compose.yaml` and restart:
 
-1. Add a trigger to agentqueue's `triggers.yaml`:
+| Variable              |                                                   |
+| --------------------- | ------------------------------------------------- |
+| `TAPROOT_AGENT_URL`   | the agent's AG-UI endpoint                        |
+| `TAPROOT_AGENT_TOKEN` | optional, sent as `Authorization: Bearer <token>` |
 
-   ```yaml
-   triggers:
-     - name: taproot
-       type: taproot
-       base_url: http://taproot:3000 # where agentqueue reaches Taproot
-       signing_secret: ${TAPROOT_SIGNING_SECRET}
-       api_token: ${TAPROOT_API_TOKEN} # the same token as in Taproot
-       cwd: ~/agents/assistant # the folder the agent works in
-   ```
+Until then, the composer says that chat isn't configured.
 
-2. Add these to `environment` in Taproot's `compose.yaml` and restart:
+Taproot is built to work with [agentqueue](https://github.com/devbydaniel/agentqueue-v2), which runs a coding agent on your own server. The agent can run commands on that machine, so only give people you trust access to your Taproot. Add a trigger to agentqueue's `triggers.yaml`:
 
-   | Variable                            |                                                     |
-   | ----------------------------------- | --------------------------------------------------- |
-   | `TAPROOT_AGENTQUEUE_URL`            | agentqueue's address, e.g. `http://agentqueue:3000` |
-   | `TAPROOT_AGENTQUEUE_SIGNING_SECRET` | the same value as `signing_secret` above            |
-   | `TAPROOT_AGENTQUEUE_TRIGGER`        | optional, the trigger's name, `taproot` by default  |
+```yaml
+triggers:
+  - name: assistant
+    type: ag-ui
+    token: ${ASSISTANT_AG_UI_TOKEN} # the same value as TAPROOT_AGENT_TOKEN
+    cwd: ~/agents/assistant # the folder the agent works in
+```
 
-Until then, the composer says that chat isn't configured. To connect a different agent, agentqueue's README describes the messages both sides send.
+Its address is then `http://agentqueue:3000/ag-ui/assistant`, with the host and port where Taproot reaches agentqueue.
+
+Some things go beyond AG-UI and depend on the agent:
+
+|                                 | agentqueue                         | other agents                           |
+| ------------------------------- | ---------------------------------- | -------------------------------------- |
+| You write while the agent works | it reads the message along the way | your message waits for the answer      |
+| You press Stop                  | the agent stops                    | the connection closes                  |
+| Taproot restarts mid-answer     | the answer continues               | the rest is lost, and you can retry it |
+
+If you used chats up to version 0.32, replace the `TAPROOT_AGENTQUEUE_…` variables with these two, and agentqueue's `taproot` trigger with an `ag-ui` one. Your chats stay, and the agent gets their earlier messages.
 
 ## Agent API
 
@@ -281,7 +289,7 @@ Taproot syncs every five minutes, from a week ago to eight weeks ahead. It store
 
 ## What leaves your server
 
-Taproot has no telemetry. The server only contacts Google and agentqueue, and only if you set them up. Your browser loads the icons of websites you link to from those websites, and YouTube's player when you open a video preview.
+Taproot has no telemetry. The server only contacts Google and your agent, and only if you set them up. Your browser loads the icons of websites you link to from those websites, and YouTube's player when you open a video preview.
 
 ## Development
 
