@@ -42,28 +42,6 @@ docker build -t taproot .
 docker run -p 3000:3000 -v taproot-data:/data taproot
 ```
 
-### Access protection
-
-Without a password, anyone who can reach the server can read and change everything, and the server logs a warning at startup. Set one unless Taproot is only reachable by you, for example over Tailscale.
-
-| Variable            |                                                                                        |
-| ------------------- | -------------------------------------------------------------------------------------- |
-| `TAPROOT_PASSWORD`  | turns on the login page                                                                |
-| `TAPROOT_API_TOKEN` | lets agents use `/api/agent`; at least 16 characters, e.g. from `openssl rand -hex 32` |
-
-```bash
-docker run -p 3000:3000 -v taproot-data:/data \
-  -e TAPROOT_PASSWORD='…' -e TAPROOT_API_TOKEN='…' taproot
-```
-
-- **Browser:** a login lasts until you log out or don't use it for 30 days. Changing the password logs out every browser. Logging out also removes the notes cached on that device, except edits that haven't synced yet; those are sent after the next login.
-- **Agents:** send `Authorization: Bearer <token>`. The token only works for `/api/agent`. Without `TAPROOT_API_TOKEN`, agents have no access.
-- **Failed logins:** after ten within five minutes, nobody can log in until the five minutes are over. Browsers that are already logged in carry on.
-- **https:** serve Taproot over https when it leaves your own network, or the password travels in plain text.
-- **Reverse proxy:** `/ws` only accepts pages from Taproot's own address, with or without a password. The proxy has to pass on the original `Host` header (nginx: `proxy_set_header Host $host;`, or `$http_host` on a non-standard port) or send `X-Forwarded-Host`. Otherwise the app stays "Offline".
-
-There is one password and no user accounts. For single sign-on or a second factor, put a proxy such as Authelia in front.
-
 ### Time zone
 
 `TAPROOT_TIME_ZONE` (an IANA name, default `Europe/Berlin`) sets the zone the server does date math in: the Google Calendar sync window, all-day event bounds, and the timestamps of the agent API. The browser shows daily notes and chat dates in its own zone.
@@ -97,7 +75,9 @@ Chat blocks talk to the assistant through agentqueue's `taproot` trigger. Withou
 | `TAPROOT_AGENTQUEUE_SIGNING_SECRET` | shared secret for the webhook's HMAC-SHA256 signature |
 | `TAPROOT_AGENTQUEUE_TRIGGER`        | optional, defaults to `taproot`                       |
 
-Each user message goes to `POST {url}/webhooks/taproot/{trigger}`, signed in the `Taproot-Signature` header (hex HMAC-SHA256 of the raw body). Network errors and 5xx are retried three times (after about 1 s, 4 s and 10 s); after that the chat shows "Not delivered to the assistant". agentqueue reports back through `POST /api/agent/chats/:chatId/activities`, which needs `TAPROOT_API_TOKEN` as the bearer token once a password is set.
+Each user message goes to `POST {url}/webhooks/taproot/{trigger}`, signed in the `Taproot-Signature` header (hex HMAC-SHA256 of the raw body). Network errors and 5xx are retried three times (after about 1 s, 4 s and 10 s); after that the chat shows "Not delivered to the assistant". agentqueue reports back through `POST /api/agent/chats/:chatId/activities`.
+
+No auth built in — put it behind a reverse proxy (Authelia, basic auth, Tailscale) if exposed.
 
 Taproot is an installable PWA with full offline support: visited pages render from a local cache, and edits made offline queue in IndexedDB and replay when the server is reachable again. The service worker needs a secure context — serve over https (reverse proxy) or localhost; on plain http the app works, just without the offline shell.
 
