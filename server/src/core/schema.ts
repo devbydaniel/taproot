@@ -164,3 +164,12 @@ export const calendarSync = sqliteTable('calendar_sync', {
   lastError: text('last_error'),
   lastErrorAt: integer('last_error_at'),
 });
+
+// logged-in browsers. Written only by auth/auth.ts: server state, not user
+// content, so it bypasses applyOps (CLAUDE.md invariant 1).
+export const authSessions = sqliteTable('auth_sessions', {
+  // keyed hash of the cookie's token, never the token itself
+  id: text('id').primaryKey(),
+  createdAt: integer('created_at').notNull(),
+  expiresAt: integer('expires_at').notNull(),
+});

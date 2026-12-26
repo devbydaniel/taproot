@@ -1,5 +1,6 @@
 import type { ServerMessage } from '@taproot/shared';
 import { clientId } from './api';
+import { checkAuth } from './auth';
 import { kickDrain } from './offline/sync';
 import { useStore } from '@/store';
 
@@ -12,9 +13,13 @@ export function startWs() {
 }
 
 function connect() {
+  // logging in reloads the page, which starts over
+  if (useStore.getState().auth === 'signedOut') return;
+  let opened = false;
   const proto = location.protocol === 'https:' ? 'wss' : 'ws';
   const ws = new WebSocket(`${proto}://${location.host}/ws`);
   ws.onopen = () => {
+    opened = true;
     useStore.getState().setConnectivity('online');
     // replay whatever queued while offline, then refetch: the epoch bump
     // makes every mounted view pull post-replay server state, and ops we
@@ -54,6 +59,8 @@ function connect() {
   };
   ws.onclose = () => {
     useStore.getState().setConnectivity('offline');
+    // a refused connection doesn't say why; it may be a missing login
+    if (!opened) void checkAuth();
     setTimeout(connect, 2000);
   };
 }

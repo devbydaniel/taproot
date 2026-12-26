@@ -3,6 +3,8 @@ import { opsRequestSchema, type ServerMessage } from '@taproot/shared';
 import { Hono, type Context } from 'hono';
 import { z } from 'zod';
 import { createAgentApi } from './agent/agentApi.js';
+import { createAuth, type Auth } from './auth/auth.js';
+import { createAuthApi } from './auth/authApi.js';
 import {
   createChatDispatch,
   type ChatDispatch,
@@ -45,11 +47,13 @@ const dateRangeQuery = zValidator('query', dateRangeSchema, (result, c) => {
 // from the accumulated type, and separate `api.get(...)` statements lose it.
 // calendarId: the synced Google calendar; null = sync not configured.
 // chat: delivers user messages to the assistant; the default is chat off.
+// auth: guards everything below; the default is no access protection.
 export function createApi(
   store: Store,
   broadcast: (message: ServerMessage) => void,
   calendarId: string | null = null,
   chat: ChatDispatch = createChatDispatch(store, null, { broadcast }),
+  auth: Auth = createAuth(store, null),
 ) {
   const chatResponse = (c: Context, result: ChatRequestResult) =>
     result.ok
@@ -57,6 +61,12 @@ export function createApi(
       : c.json({ error: result.error }, result.status);
   return (
     new Hono()
+      // order matters: a guard covers only the routes registered after it
+      .route('/auth', createAuthApi(auth))
+      .use('/agent/*', auth.requireAgent)
+      .route('/agent', createAgentApi(store, broadcast))
+      .all('/agent/*', (c) => c.json({ error: 'not found' }, 404))
+      .use(auth.requireSession)
       .get('/pages', (c) => c.json(listPages(store), 200))
       .get('/calendar/events', dateRangeQuery, (c) =>
         c.json(getCalendarEvents(store, calendarId, c.req.valid('query')), 200),
@@ -142,7 +152,6 @@ export function createApi(
           return c.json({ ok: true }, 200);
         },
       )
-      .route('/agent', createAgentApi(store, broadcast))
   );
 }
 

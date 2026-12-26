@@ -378,6 +378,8 @@ Concepts:
 - Blocks are ordered by their array position; ids come back from every read and write — keep them for follow-up edits.
 - A block with kind 'chat' is a conversation with the assistant; its text is the title, its id the chat id. GET /chats lists chats, GET /chat/{id} reads a transcript. Agents only read chats; the activities endpoint is for agentqueue.
 
+If the server has a password, every request needs 'Authorization: Bearer <token>' with its TAPROOT_API_TOKEN.
+
 Start with GET /overview. Errors are always {"error": "..."} and say what to do instead.`;
 
 export function createAgentApi(
