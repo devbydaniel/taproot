@@ -6,7 +6,7 @@ import tseslint from 'typescript-eslint';
 
 export default tseslint.config(
   {
-    // lint the three workspace source trees; config files, generated
+    // lint the four workspace source trees; config files, generated
     // artifacts (drizzle migrations, dist) and vendored shadcn/ui files
     // stay out of scope
     ignores: [
@@ -23,6 +23,7 @@ export default tseslint.config(
       'shared/src/**/*.ts',
       'server/src/**/*.ts',
       'client/src/**/*.{ts,tsx}',
+      'cli/src/**/*.ts',
     ],
     extends: [
       eslint.configs.recommended,
@@ -102,7 +103,9 @@ export default tseslint.config(
     },
   },
   {
-    files: ['client/src/**/*.{ts,tsx}'],
+    files: ['client/src/**/*.{ts,tsx}', 'cli/src/**/*.ts'],
+    // the CLI's tests run it against the real server
+    ignores: ['cli/src/**/*.test.ts'],
     rules: {
       '@typescript-eslint/no-restricted-imports': [
         'error',
@@ -111,7 +114,7 @@ export default tseslint.config(
             {
               name: '@taproot/server',
               message:
-                'client may only use the server type surface (import type)',
+                'client and cli may only use the server type surface (import type)',
               allowTypeImports: true,
             },
           ],

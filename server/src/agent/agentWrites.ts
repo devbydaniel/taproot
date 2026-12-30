@@ -7,7 +7,7 @@ import {
   type Op,
   type TaskState,
 } from '@taproot/shared';
-import { eq } from 'drizzle-orm';
+import { eq, inArray } from 'drizzle-orm';
 import { generateKeyBetween, generateNKeysBetween } from 'fractional-indexing';
 import { nanoid } from 'nanoid';
 import {
@@ -71,7 +71,16 @@ function normalizeNodes(
     if (isFailure(children)) return children;
     const text = node.text.replace(/\r/g, '');
     if (!text.includes('\n')) {
-      out.push(children?.length ? { text, children } : { text });
+      out.push({
+        ...(node.id !== undefined && { id: node.id }),
+        text,
+        ...(children?.length && { children }),
+      });
+    } else if (node.id !== undefined) {
+      return fail(
+        400,
+        'block text is single-line — a node with an id cannot be split into several blocks',
+      );
     } else if (children?.length) {
       return fail(
         400,
@@ -84,6 +93,44 @@ function normalizeNodes(
   return out;
 }
 
+const flatten = (nodes: AgentInputNode[]): AgentInputNode[] =>
+  nodes.flatMap((node) => [node, ...flatten(node.children ?? [])]);
+
+/** The ids the caller chose for the new blocks: one for every node, or none. */
+function chosenIds(nodes: AgentInputNode[]): string[] | AgentFailure<400> {
+  const all = flatten(nodes);
+  const ids = all.flatMap((node) => node.id ?? []);
+  if (ids.length > 0 && ids.length < all.length) {
+    return fail(400, 'give every node an id, or none');
+  }
+  if (new Set(ids).size < ids.length) {
+    return fail(400, 'the same id is used for more than one node');
+  }
+  return ids;
+}
+
+/**
+ * A repeated request (the client never saw the first answer) finds its blocks
+ * in place. Answer as the first time, without ops: those would put back what
+ * was edited, moved or deleted since.
+ */
+function alreadyApplied(
+  store: Store,
+  nodes: AgentInputNode[],
+  ids: string[],
+): AgentWrite<AgentAppendResult> | null {
+  if (ids.length === 0) return null;
+  const block = store.db
+    .select()
+    .from(blocks)
+    .where(inArray(blocks.id, ids))
+    .get();
+  if (!block) return null;
+  const page = { id: block.pageId, title: pageTitleOf(store, block.pageId) };
+  // chosenIds made sure that every node has its id
+  return { ops: [], result: { page, created: nodes as AgentBlockNode[] } };
+}
+
 /** Emit create_block ops for a normalized tree, returning the id-bearing echo. */
 function buildCreateOps(
   ops: Op[],
@@ -93,7 +140,7 @@ function buildCreateOps(
   orderKeys: string[],
 ): AgentBlockNode[] {
   return nodes.map((node, index) => {
-    const id = nanoid();
+    const id = node.id ?? nanoid();
     ops.push({
       type: 'create_block',
       id,
@@ -159,11 +206,15 @@ export function agentAppend(
   body: AppendRequest,
   now: Date = zonedToday(),
 ): AgentWrite<AgentAppendResult> | AgentFailure {
-  const target = resolveAppendTarget(store, body, now);
-  if (isFailure(target)) return target;
   const nodes = normalizeNodes(body.blocks);
   if (isFailure(nodes)) return nodes;
   if (nodes.length === 0) return fail(400, 'no non-empty blocks to create');
+  const ids = chosenIds(nodes);
+  if (isFailure(ids)) return ids;
+  const applied = alreadyApplied(store, nodes, ids);
+  if (applied) return applied;
+  const target = resolveAppendTarget(store, body, now);
+  if (isFailure(target)) return target;
 
   const { ops, pageId, pageTitle, parentId } = target;
   const siblings = siblingRows(store, pageId, parentId);

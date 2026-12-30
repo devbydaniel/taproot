@@ -6,11 +6,12 @@ Self-hosted fractal outliner (Roam-style): pages of nested blocks, `[[wikilinks]
 
 ```bash
 npm run dev                 # server :3000 + vite :5173 (proxy /api, /ws)
-npm test                    # vitest (shared, server, client)
-npm run typecheck           # tsc -p shared, server, client
+npm test                    # vitest (shared, server, client, cli)
+npm run typecheck           # tsc -p shared, server, client, cli
 npm run format              # prettier
 npm run check               # prettier --check, eslint, typecheck, jscpd, knip, tests
-npm run build               # client → client/dist, served by server in prod
+npm run build               # client → client/dist, served by server in prod; cli → cli/dist/tap.mjs
+npm run dev -w cli -- today # run the CLI from source (TAPROOT_URL, TAPROOT_API_TOKEN)
 npm run db:generate -w server   # regenerate migrations after editing schema.ts
 npm run calendar:token -w server   # mint the Google calendar refresh token (OAuth loopback flow)
 ```
@@ -37,6 +38,10 @@ npm run calendar:token -w server   # mint the Google calendar refresh token (OAu
   - `src/store.ts` — zustand store + the client op reducers (`applyOpTo*`); `src/actions.ts` — op-emitting actions; `src/lib/api.ts` — HTTP client; `src/lib/offline/` — durable op queue + read cache; `src/lib/auth.ts` — login state: any 401 re-checks `/api/auth/status`, `signedOut` replaces the app with `LoginView`, and the op queue treats 401 like being offline so edits survive an expired session
   - `src/components/ui/` — vendored shadcn/ui components (excluded from eslint/jscpd/knip; edit freely but keep diffs against upstream minimal)
   - `src/components/layout/` — `PageShell` + `ContentHeader`: every route renders inside this frame (breadcrumb crumbs + actions slot); don't reinvent page scaffolding
+- `cli/` — `tap`, the terminal client. Talks to the agent API only, typed through `hc<ApiType>` like the client; bundled by `build.mjs` into one file, which the release workflow attaches to the release and publishes via `homebrew-formula.sh`.
+  - `index.ts` — wires up environment, stdin/stdout and fzf; `cli.ts` — commands and arguments (`run`, the seam the tests use); `add.ts` + `outbox.ts` — notes are written to a local file first and removed once the server confirmed them. Their blocks carry client-chosen ids, so sending one twice creates it once (`alreadyApplied` in `agentWrites.ts`)
+  - `views.ts` — what a list shows, the same for plain output (`render.ts`) and the split screen (`browse.ts`: navigation and keys, `rows.ts`: rows and preview, `fzf.ts`: the process). fzf calls the hidden commands `__preview` and `__search`
+  - Never read a page with `GET /page` without checking that it exists: that read creates it (`page()` in `api.ts` checks)
 
 ## The write model — every mutation is an Op
 

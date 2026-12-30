@@ -56,3 +56,48 @@ jobs:
             ghcr.io/${{ github.repository }}:latest
           cache-from: type=gha
           cache-to: type=gha,mode=max
+
+  publish-cli:
+    needs: release-please
+    if: needs.release-please.outputs.release_created == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      TAG: ${{ needs.release-please.outputs.tag_name }}
+      VERSION: ${{ needs.release-please.outputs.version }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ env.TAG }}
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - run: npm ci
+      - run: npm run build -w cli
+
+      - name: Attach tap.mjs to the release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release upload "$TAG" cli/dist/tap.mjs --clobber
+
+      - name: Update the Homebrew formula
+        env:
+          GH_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+        run: |
+          if [ -z "$GH_TOKEN" ]; then
+            echo "::warning::HOMEBREW_TAP_TOKEN is not set, the Homebrew formula was not updated"
+            exit 0
+          fi
+          file=repos/devbydaniel/homebrew-tap/contents/Formula/taproot.rb
+          sha256=$(sha256sum cli/dist/tap.mjs | cut -d' ' -f1)
+          formula=$(cli/homebrew-formula.sh "$TAG" "$VERSION" "$sha256" | base64 -w0)
+          # the API wants the sha of the file it replaces
+          current=$(gh api "$file" --jq .sha 2>/dev/null) || current=
+          gh api -X PUT "$file" --silent \
+            -f message="taproot $VERSION" \
+            -f content="$formula" \
+            ${current:+-f sha="$current"}
