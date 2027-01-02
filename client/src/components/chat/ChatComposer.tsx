@@ -1,4 +1,4 @@
-import { CHAT_USER_MESSAGE_MAX } from '@taproot/shared';
+import { CHAT_PROMPT_MAX } from '@taproot/shared';
 import { ArrowUp, Square } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import * as actions from '@/actions';
@@ -7,7 +7,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { cn } from '@/lib/utils';
 import { useStore } from '@/store';
 
-const LIMIT_LABEL = CHAT_USER_MESSAGE_MAX.toLocaleString('en-US');
+const LIMIT_LABEL = CHAT_PROMPT_MAX.toLocaleString('en-US');
 
 /** why the composer can't send right now; null when it can */
 function disabledHint(
@@ -45,7 +45,7 @@ export function ChatComposer({
   const wantsFocus = useStore((s) => s.chatComposerFocusId === blockId);
   const hint = disabledHint(online, configured);
   const disabled = hint !== null || configured === null;
-  const tooLong = text.length > CHAT_USER_MESSAGE_MAX;
+  const tooLong = text.length > CHAT_PROMPT_MAX;
   const canSend = !disabled && !tooLong && text.trim() !== '';
 
   // entering a chat, or useOpenChat({ focusComposer }) on the one already

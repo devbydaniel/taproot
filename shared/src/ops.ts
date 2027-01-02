@@ -15,11 +15,23 @@ const id = z.string().min(1);
 
 export const BLOCK_KINDS = ['text', 'drawing', 'doc', 'chat'] as const;
 
-/** user: typed in Taproot · assistant: the agent's answer · error/stopped: notices */
-export const CHAT_ROLES = ['user', 'assistant', 'error', 'stopped'] as const;
+/**
+ * user: typed in Taproot · note: written by an agent or a job to wake the
+ * chat (agent API) · assistant: the agent's answer · error/stopped: notices
+ */
+export const CHAT_ROLES = [
+  'user',
+  'note',
+  'assistant',
+  'error',
+  'stopped',
+] as const;
 
-/** the most a user can type into one chat message (the composer shows it) */
-export const CHAT_USER_MESSAGE_MAX = 20_000;
+/** the roles that start a run of the assistant */
+export const CHAT_PROMPT_ROLES = ['user', 'note'] as const;
+
+/** the most one user message or note can hold (the composer shows it) */
+export const CHAT_PROMPT_MAX = 20_000;
 
 /** stored length cap for every other message; longer ones are cut with '…' */
 export const CHAT_MESSAGE_MAX = 100_000;
@@ -97,10 +109,10 @@ export const opSchema = z.discriminatedUnion('type', [
     })
     .refine(
       (op) =>
-        op.role !== 'user' ||
-        (op.text.trim() !== '' && op.text.length <= CHAT_USER_MESSAGE_MAX),
+        !(CHAT_PROMPT_ROLES as readonly string[]).includes(op.role) ||
+        (op.text.trim() !== '' && op.text.length <= CHAT_PROMPT_MAX),
       {
-        message: `a user message is 1-${CHAT_USER_MESSAGE_MAX} characters`,
+        message: `a user message or note is 1-${CHAT_PROMPT_MAX} characters`,
         path: ['text'],
       },
     ),

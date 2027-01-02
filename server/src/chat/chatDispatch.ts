@@ -2,6 +2,7 @@ import {
   capChatMessage,
   chatStatusData,
   connectionLostNotice,
+  isChatPrompt,
   isRetryableNotice,
   notDeliveredNotice,
   type ChatConfigStatus,
@@ -19,18 +20,24 @@ import {
 import { readRun, type EventStream, type RunEnd } from './runReader.js';
 import { chatContextEntries, chatHistory } from './chatContext.js';
 import {
+  conflict,
+  notConfigured,
+  notFound,
+  type ChatRequestResult,
+} from './chatRequests.js';
+import {
   getChatContext,
   getChatMessages,
   getChatStatus,
   listWorkingChats,
 } from './chatQueries.js';
-import { onUserMessages, type NewUserMessage } from './chatOps.js';
+import { onChatPrompts, type NewChatPrompt } from './chatOps.js';
 import type { Store } from '../core/db.js';
 import { applyOps } from '../core/ops.js';
 
-// Sends chat user messages to the assistant and stores its answers. Each
-// message is one AG-UI run, started after the op transaction committed (the
-// onUserMessages hook in chatOps.ts). Finished messages, notices and the
+// Sends chat user messages and notes to the assistant and stores its answers.
+// Each one is an AG-UI run, started after the op transaction committed (the
+// onChatPrompts hook in chatOps.ts). Finished messages, notices and the
 // chat's status are written through applyOps and broadcast like the agent
 // API's writes; the message being written and the tool status are only
 // broadcast (ChatBroadcast), never stored.
@@ -71,22 +78,6 @@ const STABLE_CONNECTION_MS = 30_000;
 /** drafts are sent whole, so not for every word */
 const DRAFT_INTERVAL_MS = 100;
 const MAX_REASON_LENGTH = 300;
-
-/** stop/retry outcome for the route layer */
-export type ChatRequestResult =
-  { ok: true } | { ok: false; status: 404 | 409 | 503; error: string };
-
-const notFound = (blockId: string): ChatRequestResult => ({
-  ok: false,
-  status: 404,
-  error: `chat '${blockId}' not found — the block is missing or not a chat`,
-});
-
-const conflict = (error: string): ChatRequestResult => ({
-  ok: false,
-  status: 409,
-  error,
-});
 
 function errorReason(error: unknown): string {
   if (error instanceof Error) {
@@ -154,7 +145,7 @@ export function createChatDispatch(
   const startRetryDelays = deps.startRetryDelaysMs ?? START_RETRY_DELAYS_MS;
   const attachRetryDelays = deps.attachRetryDelaysMs ?? ATTACH_RETRY_DELAYS_MS;
   const chats = new Map<string, ActiveChat>();
-  /** user message ids queued or being delivered */
+  /** ids of user messages and notes queued or being delivered */
   const pendingMessages = new Set<string>();
   const running = new Set<Promise<void>>();
 
@@ -430,7 +421,7 @@ export function createChatDispatch(
    * Start a run for the message. Returns once the agent took it, so that the
    * chat's next message comes after it.
    */
-  async function deliver(client: AgUiClient, message: NewUserMessage) {
+  async function deliver(client: AgUiClient, message: NewChatPrompt) {
     const { blockId } = message;
     const chat = chatOf(blockId);
     const { stops } = chat;
@@ -449,7 +440,7 @@ export function createChatDispatch(
       runId: run.id,
       messages: chatHistory(
         getChatMessages(store, blockId)?.messages ?? [],
-        message,
+        message.id,
         pendingMessages,
       ),
       context: chatContextEntries(context, blockId),
@@ -474,7 +465,7 @@ export function createChatDispatch(
     await run.accepted;
   }
 
-  function send(client: AgUiClient, message: NewUserMessage) {
+  function send(client: AgUiClient, message: NewChatPrompt) {
     pendingMessages.add(message.id);
     const { stops } = chatOf(message.blockId);
     enqueue(message.blockId, async () => {
@@ -490,7 +481,7 @@ export function createChatDispatch(
   const client = config && createAgUiClient(config, deps.fetch ?? fetch);
 
   if (client) {
-    onUserMessages(store, (messages) => {
+    onChatPrompts(store, (messages) => {
       for (const message of messages) send(client, message);
     });
   }
@@ -544,7 +535,7 @@ export function createChatDispatch(
     },
 
     /**
-     * Send the latest user message again after a failed delivery, without
+     * Send the latest user message or note again after a failed delivery, without
      * storing a new message. Only while the chat's last message is the
      * notice about it and nothing is running, so a double click can't start
      * a second run.
@@ -552,14 +543,10 @@ export function createChatDispatch(
     retry(blockId: string): ChatRequestResult {
       const status = getChatStatus(store, blockId);
       if (status === null) return notFound(blockId);
-      if (!client) {
-        return { ok: false, status: 503, error: 'chat is not configured' };
-      }
+      if (!client) return notConfigured;
       const { messages } = getChatMessages(store, blockId)!;
       const last = messages.at(-1);
-      const latest = messages
-        .filter((message) => message.role === 'user')
-        .at(-1);
+      const latest = messages.filter(isChatPrompt).at(-1);
       if (!last || !isRetryableNotice(last) || !latest) {
         return conflict('nothing to retry: the last delivery did not fail');
       }
@@ -568,6 +555,23 @@ export function createChatDispatch(
       }
       send(client, latest);
       return { ok: true };
+    },
+
+    /**
+     * Whether a note may be added to the chat to wake it. Not while the
+     * assistant works there or is about to: the note would end up in that
+     * run, and a run could keep waking its own chat.
+     */
+    checkWake(blockId: string): ChatRequestResult {
+      const status = getChatStatus(store, blockId);
+      if (status === null) return notFound(blockId);
+      if (!client) return notConfigured;
+      const isDelivering = getChatMessages(store, blockId)!.messages.some(
+        ({ id }) => pendingMessages.has(id),
+      );
+      return status === 'working' || isDelivering
+        ? conflict('the assistant is working in this chat — try again later')
+        : { ok: true };
     },
 
     /**

@@ -1,5 +1,6 @@
 import { z } from '@hono/zod-openapi';
 import {
+  CHAT_PROMPT_MAX,
   CHAT_ROLES,
   TASK_STATES,
   type BlockKind,
@@ -18,7 +19,10 @@ import { TIME_ZONE } from '../core/zonedTime.js';
 
 // the status parameter narrows per function so each route can declare (and
 // the compiler can enforce) exactly the error codes it may actually return
-export interface AgentFailure<S extends 400 | 404 = 400 | 404> {
+/** 409, 503: only when waking chats */
+type FailureStatus = 400 | 404 | 409 | 503;
+
+export interface AgentFailure<S extends FailureStatus = 400 | 404> {
   error: string;
   status: S;
 }
@@ -29,7 +33,9 @@ export interface AgentWrite<T> {
   result: T;
 }
 
-export function isFailure(value: unknown): value is AgentFailure {
+export function isFailure(
+  value: unknown,
+): value is AgentFailure<FailureStatus> {
   return (
     typeof value === 'object' &&
     value !== null &&
@@ -38,7 +44,7 @@ export function isFailure(value: unknown): value is AgentFailure {
   );
 }
 
-export const fail = <S extends 400 | 404>(
+export const fail = <S extends FailureStatus>(
   status: S,
   error: string,
 ): AgentFailure<S> => ({
@@ -320,7 +326,7 @@ export const agentChatPayloadSchema = agentChatSummarySchema
             role: z
               .enum(CHAT_ROLES)
               .describe(
-                'user: a message to the assistant; assistant: its answer (markdown); error, stopped: notices about a failed or stopped run',
+                'user: a message to the assistant; note: an automatic message that woke the chat (POST /chat/{id}/wake), not written by the user; assistant: its answer (markdown); error, stopped: notices about a failed or stopped run',
               ),
             text: z.string(),
             at: zonedTimestamp('When the message was stored'),
@@ -402,6 +408,55 @@ export const agentAppendResultSchema = z
   })
   .openapi('AppendResult');
 export type AgentAppendResult = z.infer<typeof agentAppendResultSchema>;
+
+export const chatIdParams = z.object({
+  id: z
+    .string()
+    .describe(
+      "Chat id: the id of a block with kind 'chat', or from GET /chats",
+    ),
+});
+
+const noteText = (what: string) =>
+  z
+    .string()
+    .max(CHAT_PROMPT_MAX)
+    .refine((text) => text.trim() !== '', 'must not be blank')
+    .describe(what);
+
+export const wakeChatRequestSchema = z
+  .object({
+    text: noteText(
+      'What happened and what the assistant should do now. It still has the conversation. The chat shows this as an automatic note, and the assistant is told that the user did not write it.',
+    ),
+  })
+  .openapi('WakeChatRequest');
+
+export const openChatRequestSchema = z
+  .object({
+    ...appendRequestSchema.pick({
+      page: true,
+      date: true,
+      parentBlockId: true,
+      position: true,
+    }).shape,
+    title: z
+      .string()
+      .trim()
+      .min(1)
+      .regex(/^[^\n\r]*$/, 'must be a single line')
+      .describe("The chat's title, one line"),
+    text: noteText(
+      'What the assistant should do. It knows nothing but this text, the page title and the bullets above the chat, so include all the context it needs.',
+    ),
+  })
+  .openapi('OpenChatRequest');
+export type OpenChatRequest = z.infer<typeof openChatRequestSchema>;
+
+export const agentChatStartedSchema = z
+  .object({ id: z.string().describe('The chat id, for GET /chat/{id}') })
+  .openapi('ChatStarted');
+export type AgentChatStarted = z.infer<typeof agentChatStartedSchema>;
 
 export const updateTextRequestSchema = z
   .object({

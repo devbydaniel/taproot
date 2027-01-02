@@ -1,7 +1,7 @@
 import {
   advanceRecurringTask,
   assignTaskPage,
-  CHAT_USER_MESSAGE_MAX,
+  CHAT_PROMPT_MAX,
   chatTitleFromMessage,
   isOpenTaskState,
   parseTask,
@@ -550,7 +550,7 @@ export function sendChatMessage(blockId: string, text: string): boolean {
   const message = text.trim();
   const block = useStore.getState().blocks[blockId];
   if (block?.kind !== 'chat') return false;
-  if (message === '' || message.length > CHAT_USER_MESSAGE_MAX) return false;
+  if (message === '' || message.length > CHAT_PROMPT_MAX) return false;
   flushText();
   const ops: Op[] = [];
   if (block.text.trim() === '') {

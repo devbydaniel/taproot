@@ -5,11 +5,8 @@ import { z } from 'zod';
 import { createAgentApi } from './agent/agentApi.js';
 import { createAuth, type Auth } from './auth/auth.js';
 import { createAuthApi } from './auth/authApi.js';
-import {
-  createChatDispatch,
-  type ChatDispatch,
-  type ChatRequestResult,
-} from './chat/chatDispatch.js';
+import { createChatDispatch, type ChatDispatch } from './chat/chatDispatch.js';
+import type { ChatRequestResult } from './chat/chatRequests.js';
 import { searchBlocks } from './core/blockRefQueries.js';
 import { getCalendarEvents } from './calendar/calendarQueries.js';
 import { getChatMessages, listChats } from './chat/chatQueries.js';
@@ -64,7 +61,7 @@ export function createApi(
       // order matters: a guard covers only the routes registered after it
       .route('/auth', createAuthApi(auth))
       .use('/agent/*', auth.requireAgent)
-      .route('/agent', createAgentApi(store, broadcast))
+      .route('/agent', createAgentApi(store, broadcast, chat))
       .all('/agent/*', (c) => c.json({ error: 'not found' }, 404))
       .use(auth.requireSession)
       .get('/pages', (c) => c.json(listPages(store), 200))

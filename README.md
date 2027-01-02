@@ -217,6 +217,16 @@ So you can ask "How much fall does it need?" without explaining what "it" is. Th
 
 You don't have to wait for an answer: the agent keeps working when you close the chat, and the sidebar shows which chats are running or have a new reply. You can send more messages while it works, or stop it.
 
+**The agent can come back on its own.** A script or a scheduled job can wake a chat through the [agent API](#agent-api), for example once a pull request is merged:
+
+```bash
+curl -H "Authorization: Bearer $TAPROOT_API_TOKEN" -H "Content-Type: application/json" \
+  -d '{"text": "The pull request is merged. Check the deployment."}' \
+  http://localhost:3000/api/agent/chat/<chat id>/wake
+```
+
+The agent continues with the whole conversation, and the chat shows up as having a new reply. The text appears in the chat as an automatic note, and the agent is told that you didn't write it. While the agent is working in a chat, waking it is refused with status 409. `POST /api/agent/chats` opens a new chat the same way.
+
 ### Set up chats
 
 Taproot doesn't include an agent. It connects to any agent that speaks [AG-UI](https://docs.ag-ui.com), an open protocol that many agent frameworks support. Set its address under `environment` in `compose.yaml` and restart:
