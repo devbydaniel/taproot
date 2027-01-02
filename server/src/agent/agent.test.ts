@@ -24,6 +24,7 @@ import {
   agentUpdateText,
 } from './agentWrites.js';
 import { createApi } from '../app.js';
+import { createChatDispatch } from '../chat/chatDispatch.js';
 import { createStore, type Store } from '../core/db.js';
 import { applyOps, ensurePage } from '../core/ops.js';
 import { getPagePayload, listPages } from '../core/queries.js';
@@ -699,7 +700,9 @@ describe('openapi', () => {
   }
 
   async function fetchDoc() {
-    const api = createAgentApi(store, vi.fn());
+    const broadcast = vi.fn();
+    const chat = createChatDispatch(store, null, { broadcast });
+    const api = createAgentApi(store, broadcast, chat);
     const res = await api.request('/openapi.json');
     expect(res.status).toBe(200);
     return { api, doc: (await res.json()) as OpenApiDoc };

@@ -4,7 +4,7 @@ import {
   type Block,
   type ChatMessage,
 } from '@taproot/shared';
-import { CircleAlert, RotateCw, Square } from 'lucide-react';
+import { AlarmClock, CircleAlert, RotateCw, Square } from 'lucide-react';
 import {
   lazy,
   Suspense,
@@ -50,6 +50,15 @@ function Message({
       return (
         <div className="ml-auto max-w-[85%] rounded-lg bg-muted px-3 py-2 text-sm leading-6 break-words whitespace-pre-wrap">
           {message.text}
+        </div>
+      );
+    case 'note':
+      return (
+        <div className="flex items-start gap-2 text-xs leading-5 text-muted-foreground">
+          <AlarmClock className="mt-1 size-3 shrink-0" />
+          <span className="min-w-0 flex-1 break-words whitespace-pre-wrap">
+            <span className="font-medium">Automatic:</span> {message.text}
+          </span>
         </div>
       );
     case 'assistant':

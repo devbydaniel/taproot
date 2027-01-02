@@ -1,4 +1,4 @@
-import { CHAT_REPLY_ROLES, type Op } from '@taproot/shared';
+import { CHAT_REPLY_ROLES, isChatPrompt, type Op } from '@taproot/shared';
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import type { Store } from '../core/db.js';
 import { blocks, chatMessages, chatReads } from '../core/schema.js';
@@ -6,34 +6,33 @@ import { blocks, chatMessages, chatReads } from '../core/schema.js';
 // Write side of chats, run only from applyOp (ops.ts) inside the applyOps
 // transaction (invariant 1). Read side: chatQueries.ts.
 
-/** A user chat message an applyOps call inserted; a replayed id is not one. */
-export interface NewUserMessage {
+/**
+ * A message for the assistant (a user message or a note) that an applyOps
+ * call inserted; a replayed id is not one.
+ */
+export interface NewChatPrompt {
   id: string;
   blockId: string;
-  text: string;
 }
 
-type UserMessagesListener = (messages: NewUserMessage[]) => void;
+type ChatPromptsListener = (prompts: NewChatPrompt[]) => void;
 
-const userMessageListeners = new WeakMap<Store, UserMessagesListener[]>();
+const promptListeners = new WeakMap<Store, ChatPromptsListener[]>();
 
 /**
- * Call `listener` after every applyOps transaction that committed new user
- * chat messages — the hook chatDispatch.ts delivers them through, so no write
- * path has to remember to.
+ * Call `listener` after every applyOps transaction that committed new
+ * messages for the assistant — the hook chatDispatch.ts delivers them through,
+ * so no write path has to remember to.
  */
-export function onUserMessages(store: Store, listener: UserMessagesListener) {
-  userMessageListeners.set(store, [
-    ...(userMessageListeners.get(store) ?? []),
-    listener,
-  ]);
+export function onChatPrompts(store: Store, listener: ChatPromptsListener) {
+  promptListeners.set(store, [...(promptListeners.get(store) ?? []), listener]);
 }
 
 /** Run by applyOps once its transaction committed. */
-export function notifyUserMessages(store: Store, messages: NewUserMessage[]) {
-  if (messages.length === 0) return;
-  for (const listener of userMessageListeners.get(store) ?? []) {
-    listener(messages);
+export function notifyChatPrompts(store: Store, prompts: NewChatPrompt[]) {
+  if (prompts.length === 0) return;
+  for (const listener of promptListeners.get(store) ?? []) {
+    listener(prompts);
   }
 }
 
@@ -42,13 +41,13 @@ export function notifyUserMessages(store: Store, messages: NewUserMessage[]) {
  * stores it once. A message for a block that is gone or no longer a chat (an
  * op that sat in an offline queue) is dropped instead of failing the batch.
  * Message text is not block text: no updateRefs/updateTaskIndex here.
- * A user message that was inserted is collected into `newUserMessages`.
+ * A user message or note that was inserted is collected into `newPrompts`.
  */
 export function applyAddChatMessage(
   store: Store,
   op: Extract<Op, { type: 'add_chat_message' }>,
   now: number,
-  newUserMessages: NewUserMessage[],
+  newPrompts: NewChatPrompt[],
 ) {
   const block = store.db
     .select({ kind: blocks.kind })
@@ -67,11 +66,23 @@ export function applyAddChatMessage(
     })
     .onConflictDoNothing()
     .run();
-  if (changes > 0 && op.role === 'user') {
-    newUserMessages.push({ id: op.id, blockId: op.blockId, text: op.text });
-    // writing in a chat means having read it
-    markRead(store, op.blockId, now);
-  }
+  if (changes === 0 || !isChatPrompt(op)) return;
+  newPrompts.push({ id: op.id, blockId: op.blockId });
+  // writing in a chat means having read it; a note is nobody's reading
+  if (op.role === 'user') markRead(store, op.blockId, now);
+  else startReadMark(store, op.blockId, now);
+}
+
+/**
+ * Give a chat without a read mark one, so that the answer to its note needs
+ * attention: a chat opened with a note never had a user message.
+ */
+function startReadMark(store: Store, blockId: string, seenAt: number) {
+  store.db
+    .insert(chatReads)
+    .values({ blockId, seenAt })
+    .onConflictDoNothing()
+    .run();
 }
 
 /**

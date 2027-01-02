@@ -23,6 +23,7 @@ import {
   isFailure,
   type AgentAppendResult,
   type AgentBlockNode,
+  type AgentChatStarted,
   type AgentDeleteResult,
   type AgentFailure,
   type AgentInputNode,
@@ -31,7 +32,9 @@ import {
   type AgentWrite,
   type AppendRequest,
   type MoveRequest,
+  type OpenChatRequest,
 } from './agentSchemas.js';
+import type { ChatDispatch } from '../chat/chatDispatch.js';
 import type { Store } from '../core/db.js';
 import { applyOps } from '../core/ops.js';
 import { zonedToday } from '../core/zonedTime.js';
@@ -125,7 +128,7 @@ interface AppendTarget {
 
 function resolveAppendTarget(
   store: Store,
-  body: AppendRequest,
+  body: Pick<AppendRequest, 'page' | 'date' | 'parentBlockId'>,
   now: Date,
 ): AppendTarget | AgentFailure {
   const targets =
@@ -154,6 +157,19 @@ function resolveAppendTarget(
   return { ops, pageId, pageTitle: title, parentId: null };
 }
 
+/** Order keys for `count` new blocks before or after the target's blocks. */
+function newSiblingKeys(
+  store: Store,
+  { pageId, parentId }: AppendTarget,
+  position: AppendRequest['position'],
+  count: number,
+): string[] {
+  const siblings = siblingRows(store, pageId, parentId);
+  return position === 'first'
+    ? generateNKeysBetween(null, siblings[0]?.orderKey ?? null, count)
+    : generateNKeysBetween(siblings.at(-1)?.orderKey ?? null, null, count);
+}
+
 export function agentAppend(
   store: Store,
   body: AppendRequest,
@@ -166,18 +182,61 @@ export function agentAppend(
   if (nodes.length === 0) return fail(400, 'no non-empty blocks to create');
 
   const { ops, pageId, pageTitle, parentId } = target;
-  const siblings = siblingRows(store, pageId, parentId);
-  const rootKeys =
-    body.position === 'first'
-      ? generateNKeysBetween(null, siblings[0]?.orderKey ?? null, nodes.length)
-      : generateNKeysBetween(
-          siblings.at(-1)?.orderKey ?? null,
-          null,
-          nodes.length,
-        );
+  const rootKeys = newSiblingKeys(store, target, body.position, nodes.length);
   const created = buildCreateOps(ops, nodes, pageId, parentId, rootKeys);
   applyOps(store, ops);
   return { ops, result: { page: { id: pageId, title: pageTitle }, created } };
+}
+
+/** Storing a note is what starts the run: see onChatPrompts in chatOps.ts. */
+const noteOp = (blockId: string, text: string): Op => ({
+  type: 'add_chat_message',
+  id: nanoid(),
+  blockId,
+  role: 'note',
+  text: text.trim(),
+});
+
+/** Have the assistant go on in a chat without a message from the user. */
+export function agentWakeChat(
+  store: Store,
+  chat: ChatDispatch,
+  id: string,
+  text: string,
+): AgentWrite<AgentChatStarted> | AgentFailure<404 | 409 | 503> {
+  const check = chat.checkWake(id);
+  if (!check.ok) return fail(check.status, check.error);
+  const ops = [noteOp(id, text)];
+  applyOps(store, ops);
+  return { ops, result: { id } };
+}
+
+/** Create a chat and have the assistant start in it. */
+export function agentOpenChat(
+  store: Store,
+  chat: ChatDispatch,
+  body: OpenChatRequest,
+  now: Date = zonedToday(),
+): AgentWrite<AgentChatStarted> | AgentFailure<400 | 404 | 503> {
+  if (!chat.status.configured) return fail(503, 'chat is not configured');
+  const target = resolveAppendTarget(store, body, now);
+  if (isFailure(target)) return target;
+  const id = nanoid();
+  const ops: Op[] = [
+    ...target.ops,
+    {
+      type: 'create_block',
+      id,
+      pageId: target.pageId,
+      parentId: target.parentId,
+      orderKey: newSiblingKeys(store, target, body.position, 1)[0]!,
+      text: body.title,
+    },
+    { type: 'set_kind', id, kind: 'chat' },
+    noteOp(id, body.text),
+  ];
+  applyOps(store, ops);
+  return { ops, result: { id } };
 }
 
 export function agentUpdateText(

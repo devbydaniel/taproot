@@ -20,7 +20,7 @@ import {
   loadAgentConfig,
   type ChatDispatch,
 } from './chatDispatch.js';
-import { getChatMessages, getChatStatus } from './chatQueries.js';
+import { getChatMessages, getChatStatus, listChats } from './chatQueries.js';
 import { createStore, type Store } from '../core/db.js';
 import { applyOps, ensurePage } from '../core/ops.js';
 
@@ -688,6 +688,162 @@ describe('delivery', () => {
     createNestedChat();
     expect((await post('/chats/c1/retry')).status).toBe(409);
     expect((await post('/chats/nope/retry')).status).toBe(404);
+  });
+});
+
+describe('notes', () => {
+  const LABEL = /^\[Automatic note, not written by the user\./;
+  const agentPost = async (path: string, body: object) => {
+    const res = await api.request(`/agent${path}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    return {
+      status: res.status,
+      body: (await res.json()) as { id?: string; error?: string },
+    };
+  };
+  const wake = (text = 'PR 7 is merged', id = 'c1') =>
+    agentPost(`/chat/${id}/wake`, { text });
+  const needsAttention = (id: string) =>
+    listChats(store).chats.find(({ block }) => block.id === id)?.attention;
+
+  it('start a run that has the conversation and knows who wrote what', async () => {
+    setup();
+    createNestedChat();
+    await say('m1', 'merge it when it is green');
+    const first = await runAt(0);
+    first.message('a', 'I’ll wait for the PR.');
+    first.finish();
+    await vi.waitFor(() => expect(status()).toBe('idle'));
+
+    expect(await wake()).toEqual({ status: 200, body: { id: 'c1' } });
+    const run = await runAt(1);
+    const messages = sent(run);
+    expect(messages.slice(0, 2)).toEqual([
+      ['user', 'merge it when it is green'],
+      ['assistant', 'I’ll wait for the PR.'],
+    ]);
+    expect(messages[2]?.[0]).toBe('user');
+    expect(messages[2]?.[1]).toMatch(LABEL);
+    expect(messages[2]?.[1]).toMatch(/PR 7 is merged$/);
+    run.message('b', 'Checked, all good.');
+    run.finish();
+    await vi.waitFor(() => expect(status()).toBe('idle'));
+    expect(transcript().slice(2)).toEqual([
+      ['note', 'PR 7 is merged'],
+      ['assistant', 'Checked, all good.'],
+    ]);
+  });
+
+  it('reach open tabs before the run that answers them', async () => {
+    setup();
+    createNestedChat();
+    await wake();
+    (await runAt(0)).finish();
+    const types = broadcast.mock.calls.flatMap(([message]) =>
+      message.type === 'ops' ? message.ops.map((op) => op.type) : [],
+    );
+    expect(types.slice(0, 2)).toEqual(['add_chat_message', 'update_data']);
+  });
+
+  it('are refused while the assistant works, also right after a wake', async () => {
+    setup();
+    agent.extras = true; // the agent would take messages mid-run
+    createNestedChat();
+    const [first, second] = await Promise.all([wake('one'), wake('two')]);
+    expect([first.status, second.status]).toEqual([200, 409]);
+    const run = await runAt(0);
+    expect((await wake('three')).status).toBe(409);
+    expect(transcript()).toEqual([['note', 'one']]);
+    run.finish();
+    await vi.waitFor(() => expect(status()).toBe('idle'));
+    expect((await wake('four')).status).toBe(200);
+    (await runAt(1)).finish();
+  });
+
+  it('can be retried when they were not delivered', async () => {
+    setup();
+    createNestedChat();
+    agent.script = [503, 503, 503, 503];
+    await wake();
+    await chat.settled();
+    expect(transcript().at(-1)?.[0]).toBe('error');
+    expect((await post('/chats/c1/retry')).status).toBe(200);
+    const run = await runAt(0);
+    expect(sent(run)).toHaveLength(1);
+    expect(sent(run)[0]?.[1]).toMatch(LABEL);
+    run.finish();
+  });
+
+  it('open a new chat whose answer needs attention', async () => {
+    setup();
+    createNestedChat();
+    const opened = await agentPost('/chats', {
+      parentBlockId: 'p1',
+      title: 'Cancel the insurance',
+      text: 'Ask whether to send the draft.',
+    });
+    expect(opened.status).toBe(200);
+    const id = opened.body.id!;
+    const run = await runAt(0);
+    expect(run.input.threadId).toBe(id);
+    expect(run.input.context[1]?.value).toBe('- Q1 hiring plan');
+    expect(needsAttention(id)).toBe(false);
+    run.message('a', 'Send this?');
+    run.finish();
+    await vi.waitFor(() => expect(getChatStatus(store, id)).toBe('idle'));
+    expect(needsAttention(id)).toBe(true);
+    const item = listChats(store).chats.find(({ block }) => block.id === id);
+    expect(item?.block).toMatchObject({
+      parentId: 'p1',
+      text: 'Cancel the insurance',
+    });
+  });
+
+  it('do not count as the user reading the chat', async () => {
+    setup();
+    createNestedChat();
+    await say('m1');
+    const run = await runAt(0);
+    run.message('a', 'An answer nobody read yet.');
+    run.finish();
+    await vi.waitFor(() => expect(status()).toBe('idle'));
+    await wake();
+    (await runAt(1)).finish();
+    expect(needsAttention('c1')).toBe(true);
+  });
+
+  it('say what is wrong with a request, and store nothing', async () => {
+    setup();
+    createNestedChat();
+    expect((await wake('hi', 'nope')).status).toBe(404);
+    expect((await wake('hi', 'p1')).status).toBe(404);
+    expect((await wake(' \n')).status).toBe(400);
+    const open = { title: 'A chat', text: 'hi' };
+    expect((await agentPost('/chats', open)).status).toBe(400);
+    expect(
+      (await agentPost('/chats', { ...open, page: 'Q1', title: 'two\nlines' }))
+        .status,
+    ).toBe(400);
+    expect(
+      (await agentPost('/chats', { ...open, parentBlockId: 'nope' })).status,
+    ).toBe(404);
+    expect(transcript()).toEqual([]);
+    expect(listChats(store).chats).toHaveLength(1);
+  });
+
+  it('are refused when chat is off', async () => {
+    setup({ off: true });
+    createNestedChat();
+    expect((await wake()).status).toBe(503);
+    expect(
+      (await agentPost('/chats', { page: 'New', title: 'A', text: 'hi' }))
+        .status,
+    ).toBe(503);
+    expect(transcript()).toEqual([]);
+    expect(listChats(store).chats).toHaveLength(1);
   });
 });
 

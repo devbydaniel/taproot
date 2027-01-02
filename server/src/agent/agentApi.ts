@@ -1,5 +1,6 @@
 import { createRoute, OpenAPIHono, z } from '@hono/zod-openapi';
 import { isDailyTitle, type Op, type ServerMessage } from '@taproot/shared';
+import { apiDescription } from './agentApiDescription.js';
 import {
   agentBlockRefs,
   agentChats,
@@ -19,6 +20,7 @@ import {
   agentBlockRefsPayloadSchema,
   agentChatListPayloadSchema,
   agentChatPayloadSchema,
+  agentChatStartedSchema,
   agentDeleteResultSchema,
   agentJournalPayloadSchema,
   agentMoveResultSchema,
@@ -31,20 +33,26 @@ import {
   agentTasksPayloadSchema,
   agentUpdateResultSchema,
   appendRequestSchema,
+  chatIdParams,
   isFailure,
   moveRequestSchema,
+  openChatRequestSchema,
   pageTargetSchema,
   taskStateFilterSchema,
   taskStateRequestSchema,
   updateTextRequestSchema,
+  wakeChatRequestSchema,
 } from './agentSchemas.js';
 import {
   agentAppend,
   agentDelete,
   agentMove,
+  agentOpenChat,
   agentSetTaskState,
   agentUpdateText,
+  agentWakeChat,
 } from './agentWrites.js';
+import type { ChatDispatch } from '../chat/chatDispatch.js';
 import type { Store } from '../core/db.js';
 
 // ---------------------------------------------------------------------------
@@ -74,6 +82,7 @@ const jsonResponse = <T extends z.ZodType>(schema: T, description: string) => ({
 
 const badRequest = jsonResponse(errorSchema, 'Invalid input');
 const notFound = jsonResponse(errorSchema, 'Unknown id');
+const chatOff = jsonResponse(errorSchema, 'No assistant is configured');
 
 const blockIdParams = z.object({
   id: z.string().describe('Block id (from any read or write response)'),
@@ -328,15 +337,7 @@ const routes = {
     operationId: 'getChat',
     summary:
       "Read a chat's transcript, e.g. to pick up what was discussed in another chat (read-only)",
-    request: {
-      params: z.object({
-        id: z
-          .string()
-          .describe(
-            "Chat id: the id of a block with kind 'chat', or from GET /chats",
-          ),
-      }),
-    },
+    request: { params: chatIdParams },
     responses: {
       200: jsonResponse(
         agentChatPayloadSchema,
@@ -345,26 +346,44 @@ const routes = {
       404: jsonResponse(errorSchema, 'The block is missing or not a chat'),
     },
   }),
+  wakeChat: createRoute({
+    method: 'post',
+    path: '/chat/{id}/wake',
+    operationId: 'wakeChat',
+    summary:
+      'Have the assistant go on in a chat without a message from the user, e.g. once something it waited for has happened. Returns right away; the answer appears in the chat',
+    request: { params: chatIdParams, body: jsonBody(wakeChatRequestSchema) },
+    responses: {
+      200: jsonResponse(agentChatStartedSchema, 'The assistant is starting'),
+      400: badRequest,
+      404: jsonResponse(errorSchema, 'The block is missing or not a chat'),
+      409: jsonResponse(
+        errorSchema,
+        'The assistant is working in this chat; nothing was stored',
+      ),
+      503: chatOff,
+    },
+  }),
+  openChat: createRoute({
+    method: 'post',
+    path: '/chats',
+    operationId: 'openChat',
+    summary:
+      'Create a chat on a page, date, or under a parent block and have the assistant start in it. Returns right away; the answer appears in the chat',
+    request: { body: jsonBody(openChatRequestSchema) },
+    responses: {
+      200: jsonResponse(agentChatStartedSchema, 'The created chat'),
+      400: badRequest,
+      404: notFound,
+      503: chatOff,
+    },
+  }),
 };
-
-const apiDescription = `Taproot is an outliner: pages hold a tree of single-line blocks.
-
-Concepts:
-- Page titles are unique. Daily (journal) pages are titled YYYY-MM-DD.
-- [[Page Title]], #tag, and #[[multi word]] inside block text link to that page (auto-creating it) and make the block appear in the target page's linked references. Tags render as chips.
-- ((blockId)) inside block text references another block; the app shows that block's text in its place. Reads return the reference verbatim: GET /block/{id} reads the referenced block, GET /block/{id}/refs lists the blocks referencing it. Write ((id)) with an id from a read to reference a block.
-- A block is a task iff its text starts with 'TODO ' or 'DONE '. Prefer the task endpoint over editing the marker yourself.
-- An <every ...> token in a task makes it recurring; completing it via the task endpoint spawns the next instance.
-- Blocks are ordered by their array position; ids come back from every read and write — keep them for follow-up edits.
-- A block with kind 'chat' is a conversation with the assistant; its text is the title, its id the chat id. GET /chats lists chats, GET /chat/{id} reads a transcript. Agents only read chats.
-
-If the server has a password, every request needs 'Authorization: Bearer <token>' with its TAPROOT_API_TOKEN.
-
-Start with GET /overview. Errors are always {"error": "..."} and say what to do instead.`;
 
 export function createAgentApi(
   store: Store,
   broadcast: (message: ServerMessage) => void,
+  chat: ChatDispatch,
 ) {
   // agent writes broadcast like any client's; browsers only suppress their
   // own clientId, so the fixed 'agent' id reaches every open tab
@@ -480,6 +499,19 @@ export function createAgentApi(
       const out = agentGetChat(store, c.req.valid('param').id);
       if (isFailure(out)) return c.json({ error: out.error }, out.status);
       return c.json(out, 200);
+    })
+    .openapi(routes.wakeChat, (c) => {
+      const { id } = c.req.valid('param');
+      const out = agentWakeChat(store, chat, id, c.req.valid('json').text);
+      if (isFailure(out)) return c.json({ error: out.error }, out.status);
+      emit(out.ops);
+      return c.json(out.result, 200);
+    })
+    .openapi(routes.openChat, (c) => {
+      const out = agentOpenChat(store, chat, c.req.valid('json'));
+      if (isFailure(out)) return c.json({ error: out.error }, out.status);
+      emit(out.ops);
+      return c.json(out.result, 200);
     })
     .doc31('/openapi.json', {
       openapi: '3.1.0',

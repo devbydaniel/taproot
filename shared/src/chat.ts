@@ -1,4 +1,4 @@
-import { CHAT_MESSAGE_MAX } from './ops.js';
+import { CHAT_MESSAGE_MAX, CHAT_PROMPT_ROLES } from './ops.js';
 import type { BlockKind, ChatMessage, ChatRole, ChatStatus } from './types.js';
 
 /**
@@ -59,6 +59,13 @@ export function isChatReply(message: Pick<ChatMessage, 'role'>): boolean {
 }
 
 /** A chat's latest reply; `messages` oldest first, as they're listed. */
+/** A message that starts a run of the assistant: the user's, or a note. */
+export function isChatPrompt<T extends Pick<ChatMessage, 'role'>>(
+  message: T,
+): message is T & { role: (typeof CHAT_PROMPT_ROLES)[number] } {
+  return (CHAT_PROMPT_ROLES as readonly ChatRole[]).includes(message.role);
+}
+
 export function lastChatReply<T extends Pick<ChatMessage, 'role'>>(
   messages: readonly T[],
 ): T | undefined {

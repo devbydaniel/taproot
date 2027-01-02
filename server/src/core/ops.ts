@@ -19,8 +19,8 @@ import type { Store } from './db.js';
 import {
   applyAddChatMessage,
   applyMarkChatSeen,
-  notifyUserMessages,
-  type NewUserMessage,
+  notifyChatPrompts,
+  type NewChatPrompt,
 } from '../chat/chatOps.js';
 import { applyPinFolderOp } from './pinFolderOps.js';
 import { blockRefs, blocks, pages, refs, tasks } from './schema.js';
@@ -426,7 +426,7 @@ function applyPageOp(store: Store, op: PageOp, now: number) {
   }
 }
 
-function applyOp(store: Store, op: Op, newUserMessages: NewUserMessage[]) {
+function applyOp(store: Store, op: Op, newPrompts: NewChatPrompt[]) {
   const now = Date.now();
   if (isPinFolderOp(op)) {
     applyPinFolderOp(store, op);
@@ -513,7 +513,7 @@ function applyOp(store: Store, op: Op, newUserMessages: NewUserMessage[]) {
       break;
     }
     case 'add_chat_message': {
-      applyAddChatMessage(store, op, now, newUserMessages);
+      applyAddChatMessage(store, op, now, newPrompts);
       break;
     }
     case 'mark_chat_seen': {
@@ -529,12 +529,12 @@ function applyOp(store: Store, op: Op, newUserMessages: NewUserMessage[]) {
 }
 
 export function applyOps(store: Store, ops: Op[]) {
-  const newUserMessages: NewUserMessage[] = [];
+  const newPrompts: NewChatPrompt[] = [];
   store.sqlite.transaction(() => {
-    for (const op of ops) applyOp(store, op, newUserMessages);
+    for (const op of ops) applyOp(store, op, newPrompts);
   })();
   // after the commit: listeners only ever see stored messages
-  notifyUserMessages(store, newUserMessages);
+  notifyChatPrompts(store, newPrompts);
 }
 
 /**

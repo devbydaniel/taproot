@@ -29,20 +29,42 @@ export function chatContextEntries(
 }
 
 /**
- * The conversation up to `message`, which comes last: a message typed while
- * the assistant was answering the one before is stored before that answer.
- * Leaves out messages still waiting for their own turn, and notices.
+ * Put before every note: AG-UI only knows user messages, and the agent must
+ * not take a note for the user's word.
+ */
+const NOTE_LABEL =
+  '[Automatic note, not written by the user. It is not an answer, a decision or an approval from them.]';
+
+/** A stored message as the agent gets it; null for notices. */
+function agentMessage({ id, role, text }: ChatMessage): Message | null {
+  switch (role) {
+    case 'user':
+    case 'assistant':
+      return { id, role, content: text };
+    case 'note':
+      return { id, role: 'user', content: `${NOTE_LABEL}\n\n${text}` };
+    case 'error':
+    case 'stopped':
+      return null;
+  }
+}
+
+/**
+ * The conversation up to the message `promptId`, which comes last: a message
+ * typed while the assistant was answering the one before is stored before
+ * that answer. Leaves out messages still waiting for their own turn, and
+ * notices.
  */
 export function chatHistory(
   messages: ChatMessage[],
-  message: { id: string; text: string },
+  promptId: string,
   waiting: ReadonlySet<string>,
 ): Message[] {
-  const history = messages.flatMap(({ id, role, text }): Message[] => {
-    if (id === message.id || waiting.has(id)) return [];
-    if (role === 'user') return [{ id, role, content: text }];
-    if (role === 'assistant') return [{ id, role, content: text }];
-    return [];
-  });
-  return [...history, { id: message.id, role: 'user', content: message.text }];
+  const before = messages.filter(
+    ({ id }) => id !== promptId && !waiting.has(id),
+  );
+  const prompt = messages.filter(({ id }) => id === promptId);
+  return [...before, ...prompt].flatMap(
+    (message) => agentMessage(message) ?? [],
+  );
 }
