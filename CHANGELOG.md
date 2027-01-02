@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.34.0](https://github.com/devbydaniel/taproot/compare/taproot-v0.33.0...taproot-v0.34.0) (2027-01-02)
+
+
+### Features
+
+* wake chats and open new ones through the agent API ([#55](https://github.com/devbydaniel/taproot/issues/55)) ([12089fc](https://github.com/devbydaniel/taproot/commit/12089fcc15e130cb9dcaf5f52938d931e500733f))
+
 ## [0.33.0](https://github.com/devbydaniel/taproot/compare/taproot-v0.32.0...taproot-v0.33.0) (2026-12-26)
 
 
