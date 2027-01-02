@@ -3,6 +3,9 @@
   "workspaces": {
     "client": {
       "ignore": ["src/components/ui/**"]
+    },
+    "cli": {
+      "ignoreBinaries": ["fzf"]
     }
   }
 }

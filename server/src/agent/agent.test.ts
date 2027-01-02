@@ -45,6 +45,56 @@ function ok<T>(value: T): Exclude<T, { error: string; status: number }> {
 const texts = (nodes: AgentBlockNode[] | undefined): string[] =>
   (nodes ?? []).map((n) => n.text);
 
+describe('agentAppend with ids chosen by the client', () => {
+  const note = {
+    date: '2026-07-04',
+    blocks: [
+      {
+        id: 'parent-0000000001',
+        text: 'Call [[Paul]]',
+        children: [{ id: 'child-00000000001', text: 'budget' }],
+      },
+    ],
+  };
+
+  it('creates the blocks under these ids', () => {
+    const out = ok(agentAppend(store, note));
+    expect(out.result.created[0]!.id).toBe('parent-0000000001');
+    expect(ok(agentGetBlock(store, 'child-00000000001')).breadcrumb).toEqual([
+      { id: 'parent-0000000001', text: 'Call [[Paul]]' },
+    ]);
+  });
+
+  it('applies a repeated request once and keeps later edits', () => {
+    const first = ok(agentAppend(store, note));
+    ok(agentUpdateText(store, 'parent-0000000001', 'Call [[Sam]]'));
+    ok(agentDelete(store, 'child-00000000001'));
+    const again = ok(agentAppend(store, note));
+    expect(again.ops).toEqual([]);
+    expect(again.result).toEqual(first.result);
+    const page = ok(agentGetPage(store, { date: '2026-07-04' })).result;
+    expect(page.blocks).toEqual([
+      { id: 'parent-0000000001', text: 'Call [[Sam]]' },
+    ]);
+    expect(ok(agentPageRefs(store, { title: 'Paul' })).groups).toEqual([]);
+  });
+
+  it('refuses partial, repeated and splitting ids', () => {
+    const id = 'parent-0000000001';
+    for (const blocks of [
+      [{ id, text: 'a' }, { text: 'b' }],
+      [
+        { id, text: 'a' },
+        { id, text: 'b' },
+      ],
+      [{ id, text: 'a\nb' }],
+    ]) {
+      expect(isFailure(agentAppend(store, { page: 'P', blocks }))).toBe(true);
+    }
+    expect(listPages(store).map((page) => page.title)).not.toContain('P');
+  });
+});
+
 describe('agentAppend', () => {
   it('creates the page and nested blocks for a new title', () => {
     const out = ok(

@@ -10,17 +10,18 @@
   "workspaces": [
     "shared",
     "server",
-    "client"
+    "client",
+    "cli"
   ],
   "scripts": {
     "dev": "concurrently -n server,client -c blue,green \"npm run dev -w server\" \"npm run dev -w client\"",
-    "build": "npm run build -w client && npm run build -w server",
+    "build": "npm run build -w client && npm run build -w server && npm run build -w cli",
     "start": "npm run start -w server",
-    "typecheck": "tsc --noEmit -p shared && tsc --noEmit -p server && tsc --noEmit -p client",
+    "typecheck": "tsc --noEmit -p shared && tsc --noEmit -p server && tsc --noEmit -p client && tsc --noEmit -p cli",
     "test": "vitest run",
     "format": "prettier --write .",
     "lint": "eslint .",
-    "dup": "jscpd shared/src server/src client/src --min-lines 25 --min-tokens 60 --ignore '**/*.test.ts,**/components/ui/**' --threshold 0",
+    "dup": "jscpd shared/src server/src client/src cli/src --min-lines 25 --min-tokens 60 --ignore '**/*.test.ts,**/components/ui/**' --threshold 0",
     "knip": "knip",
     "check": "prettier --check . && npm run lint && npm run typecheck && npm run dup && npm run knip && npm test",
     "prepare": "husky"

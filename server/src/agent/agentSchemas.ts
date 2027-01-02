@@ -337,6 +337,7 @@ export type AgentChatPayload = z.infer<typeof agentChatPayloadSchema>;
 // ---------------------------------------------------------------------------
 
 export interface AgentInputNode {
+  id?: string;
   text: string;
   children?: AgentInputNode[];
 }
@@ -344,6 +345,13 @@ export interface AgentInputNode {
 const inputNodeSchema: z.ZodType<AgentInputNode> = z
   .lazy(() =>
     z.object({
+      id: z
+        .string()
+        .regex(/^[A-Za-z0-9_-]{16,64}$/)
+        .optional()
+        .describe(
+          'Your own id for the new block (e.g. a nanoid) instead of a generated one. Makes the request safe to repeat: if a block with one of the ids exists, nothing is created again. Give every node of a request an id, or none.',
+        ),
       text: z
         .string()
         .describe(

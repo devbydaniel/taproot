@@ -14,6 +14,7 @@ One container, one SQLite file, one user.
 - **Offline:** installs as an app. Pages you have visited stay readable offline, and edits sync when you're back.
 - **Chats with an AI agent:** start a chat under any bullet, and the agent knows what it's about, because it gets the page title and all parent bullets as context. [How chats work](#chats). You need to run the agent yourself.
 - **Agent API:** AI agents can also read and write your notes over HTTP.
+- **In the terminal:** add notes and browse references with [`tap`](#terminal).
 
 ![A chat under a bullet, with its place in the outline as context](docs/screenshots/chat.png)
 
@@ -264,6 +265,54 @@ curl -H "Authorization: Bearer $TAPROOT_API_TOKEN" -H 'Content-Type: application
 
 The token gives full read and write access to your notes, but only through this API. If you set a password but no token, agents have no access.
 
+## Terminal
+
+`tap` adds notes and looks things up without leaving the terminal.
+
+```bash
+tap add 'Call with [[Paul]]'         # a note on today's page
+tap add -u 'wants the summary first' # nested under it
+tap add -uu 'one page at most'       # one level deeper
+tap add -p Homelab 'Order a disk'    # on another page
+
+tap today
+tap refs Paul --with 'Kitchen renovation' --since 2026-12-01
+tap tasks --state WAIT
+tap search roadmap
+```
+
+`tap --help` lists everything. To add several notes at once, pipe in an indented list: `pbpaste | tap add -`.
+
+With `-i`, `today`, `refs`, `tasks` and `search` open a split screen: a list you narrow by typing, and the selected bullet with its parents and everything below it.
+
+| Key      | Does                                                  |
+| -------- | ----------------------------------------------------- |
+| `Enter`  | go to what the bullet links to and what references it |
+| `Esc`    | back to the previous list                             |
+| `Ctrl-X` | complete a task, or reopen it                         |
+| `Ctrl-F` | show only bullets that link to a page you pick        |
+| `Ctrl-C` | quit                                                  |
+
+Without a connection, notes are saved on your computer. The next `tap` command sends them to the page of the day you wrote them.
+
+### Install it
+
+```bash
+brew install devbydaniel/tap/taproot
+```
+
+Without Homebrew, download `tap.mjs` from the [latest release](https://github.com/devbydaniel/taproot/releases/latest), make it executable and put it in your `PATH` as `tap`. It needs Node 24 or later, and [fzf](https://github.com/junegunn/fzf) for `-i`.
+
+Then tell it where your Taproot is, for example in `~/.zshrc`:
+
+```bash
+export TAPROOT_URL='https://notes.example.com'
+export TAPROOT_API_TOKEN='…'  # the same value as on the server
+alias tap='noglob tap'        # zsh: lets you write [[Paul]] without quotes
+```
+
+`tap` and the server are released together. Update the server first, because sending notes relies on the version `tap` came with.
+
 ## Google Calendar
 
 The calendar can show the events of one Google calendar next to your tasks. Taproot only reads them.
@@ -293,7 +342,7 @@ Taproot has no telemetry. The server only contacts Google and your agent, and on
 
 ## Development
 
-A TypeScript monorepo: React and CodeMirror in `client/`, Hono and SQLite (Drizzle) in `server/`, the logic both use in `shared/`. Needs Node 24 or later.
+A TypeScript monorepo: React and CodeMirror in `client/`, Hono and SQLite (Drizzle) in `server/`, the terminal client in `cli/`, the logic they share in `shared/`. Needs Node 24 or later.
 
 ```bash
 npm install

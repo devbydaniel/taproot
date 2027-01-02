@@ -6,6 +6,7 @@ COPY package.json package-lock.json ./
 COPY shared/package.json shared/
 COPY server/package.json server/
 COPY client/package.json client/
+COPY cli/package.json cli/
 RUN npm ci
 COPY . .
 RUN npm run build
@@ -19,6 +20,7 @@ COPY package.json package-lock.json ./
 COPY shared/package.json shared/
 COPY server/package.json server/
 COPY client/package.json client/
+COPY cli/package.json cli/
 # prepare runs husky, a dev dependency. npm_config_arch makes better-sqlite3
 # download its prebuilt binary for the target (Node calls amd64 x64).
 RUN npm pkg delete scripts.prepare \

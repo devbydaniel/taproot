@@ -1,0 +1,24 @@
+{
+  "name": "@taproot/cli",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "bin": {
+    "tap": "./dist/tap.mjs"
+  },
+  "scripts": {
+    "dev": "tsx src/index.ts",
+    "build": "node build.mjs"
+  },
+  "dependencies": {
+    "@taproot/shared": "*",
+    "hono": "^4.6.14",
+    "nanoid": "^5.0.9"
+  },
+  "devDependencies": {
+    "@taproot/server": "*",
+    "@types/node": "^24.19.5",
+    "esbuild": "0.28.2",
+    "tsx": "4.23.16"
+  }
+}
