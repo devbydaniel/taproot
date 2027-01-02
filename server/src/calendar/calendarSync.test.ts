@@ -208,9 +208,9 @@ describe('calendar config', () => {
     expect(
       loadCalendarConfig({
         ...env,
-        TAPROOT_GOOGLE_CALENDAR_ID: 'me@locaboo.com',
+        TAPROOT_GOOGLE_CALENDAR_ID: 'me@example.com',
       })?.calendarId,
-    ).toBe('me@locaboo.com');
+    ).toBe('me@example.com');
   });
 });
 
